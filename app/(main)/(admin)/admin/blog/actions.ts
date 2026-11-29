@@ -182,6 +182,16 @@ export async function deleteBlogPost(id: string): Promise<{ ok: boolean; error?:
   return { ok: true };
 }
 
+/**
+ * No-op ping the editor sends every few minutes while someone is typing. It does nothing
+ * itself: the request passing through middleware is what renews the session and the
+ * 60-minute inactivity cookie, which only count requests, not keystrokes. Without it a
+ * long writing session looks idle and the next save is redirected to /login.
+ */
+export async function keepBlogEditorAlive(): Promise<boolean> {
+  return !!(await getSuperAdmin());
+}
+
 // ── Media ───────────────────────────────────────────────────────────────────
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml"];

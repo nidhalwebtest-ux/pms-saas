@@ -14,7 +14,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { BLOG_CATEGORIES, BLOG_LANGS, SITE_URL, blogPostPath, type BlogLang } from "@/lib/blog/config";
 import { analyzeSeo, DESCRIPTION_RANGE, TITLE_RANGE, type SeoReport } from "@/lib/blog/seo";
 import { slugify } from "@/lib/blog/text";
-import { deleteBlogPost, saveBlogPost, type BlogPostInput } from "./actions";
+import { deleteBlogPost, keepBlogEditorAlive, saveBlogPost, type BlogPostInput } from "./actions";
 import SeoPanel, { ScorePill } from "./SeoPanel";
 
 import type { BlogFormValues, TranslationState } from "./form-values";
@@ -100,6 +100,26 @@ export default function BlogPostForm({ initial }: { initial: BlogFormValues }) {
   const enabledLangs = BLOG_LANGS.filter((l) => v.t[l].enabled);
   const scheduled = v.publishedAt && new Date(v.publishedAt) > new Date();
 
+  // Keep the session alive while the author is actually working. The editor makes no
+  // requests while typing, so without this the server's 60-minute inactivity check signs
+  // the author out mid-article and the next save fails.
+  useEffect(() => {
+    let lastInput = Date.now();
+    let lastPing = Date.now();
+    const onInput = () => { lastInput = Date.now(); };
+    const events = ["keydown", "pointerdown", "input", "paste"] as const;
+    events.forEach((e) => window.addEventListener(e, onInput, { passive: true }));
+    const timer = window.setInterval(() => {
+      if (lastInput <= lastPing) return;
+      lastPing = Date.now();
+      keepBlogEditorAlive().catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => {
+      window.clearInterval(timer);
+      events.forEach((e) => window.removeEventListener(e, onInput));
+    };
+  }, []);
+
   // Warn before leaving with unsaved changes.
   useEffect(() => {
     if (!dirty) return;
@@ -152,7 +172,19 @@ export default function BlogPostForm({ initial }: { initial: BlogFormValues }) {
         return null;
       }
     }
-    const res = await saveBlogPost(toInput(status));
+    let res: Awaited<ReturnType<typeof saveBlogPost>>;
+    try {
+      res = await saveBlogPost(toInput(status));
+    } catch {
+      // Not a normal action reply: usually the session expired and the request was sent
+      // to /login. Nothing is lost — the article is still in this tab.
+      toast.error("Couldn't save — you may have been signed out", {
+        description: "Keep this tab open, sign in again in a new tab, then come back and save. Your changes are still here.",
+        duration: 15000,
+        action: { label: "Open sign-in", onClick: () => window.open("/login", "_blank") },
+      });
+      return null;
+    }
     if (!res.ok) {
       const lang = res.field?.split(".")[0];
       if (lang === "en" || lang === "ar") setTab(lang);
@@ -215,7 +247,8 @@ export default function BlogPostForm({ initial }: { initial: BlogFormValues }) {
     });
     if (!confirmed) return;
     start(async () => {
-      await deleteBlogPost(v.id!);
+      const res = await deleteBlogPost(v.id!).catch(() => ({ ok: false, error: "Couldn't reach the server — you may have been signed out" }));
+      if (!res.ok) return void toast.error(res.error ?? "Could not delete the article");
       setSaved(v); // no unsaved-changes prompt
       toast.success("Article deleted");
       router.push("/admin/blog");

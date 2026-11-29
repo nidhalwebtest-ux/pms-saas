@@ -17,6 +17,12 @@
 
 @import "./design-tokens.css";
 
+/* Name the config explicitly. styles/public-site.css builds with its own
+   (@config "../tailwind.public.config.ts"); without this line Tailwind falls back
+   to config discovery, and in production builds this file was sometimes compiled
+   with the public-site config instead, shipping the app almost unstyled. */
+@config "../tailwind.config.ts";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

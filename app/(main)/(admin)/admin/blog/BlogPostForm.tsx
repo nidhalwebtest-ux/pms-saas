@@ -22,6 +22,17 @@ import type { BlogFormValues, TranslationState } from "./form-values";
 const LANG_LABEL: Record<BlogLang, string> = { en: "English", ar: "العربية" };
 const STATUS_LABEL = { DRAFT: "Draft", PUBLISHED: "Published", ARCHIVED: "Archived" } as const;
 
+/**
+ * ProseMirror keeps node attributes in prototype-less objects (Object.create(null)), and
+ * editor.getJSON() hands those straight through. React can't serialize them as server
+ * action arguments, so it sends a temporary client reference instead and the server fails
+ * on first touch ("Cannot access toStringTag on the server"). A JSON round-trip makes
+ * every object plain.
+ */
+function plainJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 function toLocalInput(iso: string | null) {
   return iso ? format(new Date(iso), "yyyy-MM-dd'T'HH:mm") : "";
 }
@@ -145,7 +156,7 @@ export default function BlogPostForm({ initial }: { initial: BlogFormValues }) {
             l,
             t.enabled
               ? {
-                  slug: t.slug, title: t.title, excerpt: t.excerpt, contentJson: t.contentJson ?? { type: "doc", content: [] },
+                  slug: t.slug, title: t.title, excerpt: t.excerpt, contentJson: plainJson(t.contentJson ?? { type: "doc", content: [] }),
                   contentHtml: t.contentHtml, coverImageAlt: t.coverImageAlt, seoTitle: t.seoTitle,
                   seoDescription: t.seoDescription, focusKeyword: t.focusKeyword,
                   tags: t.tagsText.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean),

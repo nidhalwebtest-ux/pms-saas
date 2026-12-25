@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { lineNetOfVat } from "@/lib/vat";
 import type { RevReport, RevBuilding, RevTxn } from "./revenue-by-building";
 
 /**
@@ -36,7 +37,7 @@ export async function getRevenueBySource(params: {
       id: true, invoiceNumber: true, issueDate: true, propertyId: true, reservationId: true,
       property: { select: { name: true } },
       reservation: { select: { reservationNumber: true, source: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { lineTotal: true } },
+      vatInclusive: true, lineItems: { select: { lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -45,8 +46,8 @@ export async function getRevenueBySource(params: {
     select: {
       id: true, returnNumber: true, createdAt: true, reservationId: true,
       invoice: { select: { propertyId: true, property: { select: { name: true } } } },
-      reservation: { select: { reservationNumber: true, source: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { lineTotal: true } },
+      reservation: { select: { vatInclusive: true, reservationNumber: true, source: true, tenant: { select: { firstName: true, lastName: true } } } },
+      lineItems: { select: { lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -70,7 +71,7 @@ export async function getRevenueBySource(params: {
     const pid = inv.propertyId;
     if (!pid) continue;
     const code = inv.reservation?.source || UNKNOWN;
-    const amt = r3(inv.lineItems.reduce((acc, li) => acc + Number(li.lineTotal), 0));
+    const amt = r3(inv.lineItems.reduce((acc, li) => acc + lineNetOfVat(li, inv.vatInclusive), 0));
     const s = ensureS(code);
     const b = ensureB(s, pid, inv.property?.name ?? "—");
     s.rev = r3(s.rev + amt); b.rev = r3(b.rev + amt);
@@ -82,7 +83,7 @@ export async function getRevenueBySource(params: {
     if (!pid) continue;
     if (propertyId && pid !== propertyId) continue;
     const code = ret.reservation?.source || UNKNOWN;
-    const amt = r3(ret.lineItems.reduce((acc, li) => acc + Number(li.lineTotal), 0));
+    const amt = r3(ret.lineItems.reduce((acc, li) => acc + lineNetOfVat(li, ret.reservation.vatInclusive), 0));
     const s = ensureS(code);
     const b = ensureB(s, pid, ret.invoice?.property?.name ?? "—");
     s.rev = r3(s.rev - amt); b.rev = r3(b.rev - amt);

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { lineNetOfVat } from "@/lib/vat";
 import type { RevReport, RevBuilding, RevTxn } from "./revenue-by-building";
 
 /**
@@ -42,7 +43,7 @@ export async function getRevenueByUnitType(params: {
     select: {
       id: true, invoiceNumber: true, issueDate: true, reservationId: true,
       reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { unitId: true, lineTotal: true, unit: { select: { name: true, unitType: true } } } },
+      vatInclusive: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true, unitType: true } } } },
     },
   });
 
@@ -51,8 +52,8 @@ export async function getRevenueByUnitType(params: {
     select: {
       id: true, returnNumber: true, createdAt: true, reservationId: true,
       invoice: { select: { propertyId: true } },
-      reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { unitId: true, lineTotal: true } },
+      reservation: { select: { vatInclusive: true, reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
+      lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -81,7 +82,7 @@ export async function getRevenueByUnitType(params: {
       const code = (uid ? li.unit?.unitType || unitInfo.get(uid)?.type : null) || OTHER;
       const unitKey = uid ?? OTHER;
       const unitName = uid ? li.unit?.name ?? unitInfo.get(uid)?.name ?? "—" : "—";
-      const amt = Number(li.lineTotal);
+      const amt = lineNetOfVat(li, inv.vatInclusive);
       const t = ensureT(code);
       const u = ensureU(t, unitKey, unitName);
       u.rev = r3(u.rev + amt); t.rev = r3(t.rev + amt);
@@ -106,7 +107,7 @@ export async function getRevenueByUnitType(params: {
       const code = info?.type || OTHER;
       const unitKey = uid ?? OTHER;
       const unitName = info?.name ?? "—";
-      const amt = Number(li.lineTotal);
+      const amt = lineNetOfVat(li, ret.reservation.vatInclusive);
       const t = ensureT(code);
       const u = ensureU(t, unitKey, unitName);
       u.rev = r3(u.rev - amt); t.rev = r3(t.rev - amt);

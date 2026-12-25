@@ -31,6 +31,8 @@ import {
   toDateString,
   type PriceSegment,
 } from "@/lib/reservation-engine";
+import { computeVat, serviceVatRate, spreadDiscount } from "@/lib/vat";
+import { loadVatOrg, recalcInvoiceTotals } from "@/lib/vat-server";
 import { Prisma } from "@prisma/client";
 import { InvoiceStatus, InvoiceType, LineItemCategory, RateType, RateSource } from "@prisma/client";
 
@@ -69,6 +71,7 @@ export interface UnitInfo {
   propertyId:         string | null;
   nights?:            number;       // persisted at booking
   subtotal?:          number;       // persisted at booking
+  vatRate:            number;       // VAT percent snapshotted at booking (0 = none)
   pricingSegments?:   PersistedSegment[] | null; // persisted snapshot (QA #28)
 }
 
@@ -364,6 +367,7 @@ export function getReservationUnitInfos(reservation: {
     seasonalPriceName?: string | null;
     nights?:            number;
     subtotal?:          number | { toNumber(): number };
+    vatRate?:           number | { toNumber(): number };
     pricingSegments?:   unknown;
     isMovedOut?:        boolean;
     unit?: {
@@ -394,6 +398,7 @@ export function getReservationUnitInfos(reservation: {
         propertyId:        ru.unit?.property?.id ?? null,
         nights:            ru.nights,
         subtotal:          num(ru.subtotal),
+        vatRate:           num(ru.vatRate) ?? 0,
         pricingSegments:   Array.isArray(ru.pricingSegments)
                             ? (ru.pricingSegments as PersistedSegment[])
                             : null,
@@ -413,6 +418,7 @@ export function getReservationUnitInfos(reservation: {
       rateSource:        "default_price",
       seasonalPriceName: null,
       propertyId:        reservation.unit.property?.id ?? null,
+      vatRate:           0,
     });
   }
 
@@ -430,6 +436,42 @@ function mapRateSource(src: string): "DEFAULT_PRICE" | "SEASONAL_PRICE" | "MANUA
 
 function mapPriceTypeToSource(priceType: "DEFAULT" | "SEASONAL"): "DEFAULT_PRICE" | "SEASONAL_PRICE" {
   return priceType === "SEASONAL" ? "SEASONAL_PRICE" : "DEFAULT_PRICE";
+}
+
+// ── VAT ──────────────────────────────────────────────────────────────────────
+
+/** Compute invoice totals and stamp each line's vatAmount. */
+function applyVat(
+  lines: Prisma.InvoiceLineItemCreateManyInvoiceInput[],
+  discountAmount: number,
+  inclusive: boolean,
+) {
+  const vat = computeVat(
+    lines.map((l) => ({ amount: Number(l.lineTotal), vatRate: Number(l.vatRate ?? 0) })),
+    discountAmount,
+    inclusive,
+  );
+  lines.forEach((l, i) => { l.vatAmount = vat.lineVat[i]; });
+  return vat;
+}
+
+/** Rent for one unit in one billing cycle (partial month = rate × days / 30). */
+function cycleAmount(ui: UnitInfo, period: CalendarMonthPeriod): number {
+  const rate = Math.max(0, ui.rateAmount);
+  return period.isFullMonth ? roundOMR(rate) : roundOMR((rate / 30) * period.days);
+}
+
+/**
+ * This cycle's share of the reservation discount. The discount is for the WHOLE
+ * stay, so it is spread over all cycles instead of repeated on each invoice.
+ */
+function cycleDiscount(res: any, unitInfos: UnitInfo[], period: CalendarMonthPeriod): number {
+  const periods = buildBillingCyclePeriods(res.startDate, res.endDate);
+  const shares  = spreadDiscount(
+    periods.map((p) => roundOMR(unitInfos.reduce((s, ui) => s + cycleAmount(ui, p), 0))),
+    Number(res.discountAmount ?? 0),
+  );
+  return shares[periods.findIndex((p) => p.monthNumber === period.monthNumber)] ?? 0;
 }
 
 // ── Invoice status derivation ─────────────────────────────────────────────────
@@ -626,6 +668,7 @@ async function _generateShortTermInvoice(
             description:       `${unitName} — ${seg.seasonalPriceName ?? "Default"} rate${span}`,
             category:          "ROOM_CHARGE",
             unitId:            ui.unitId,
+            vatRate:           ui.vatRate,
             quantity:          seg.nights,
             unitPrice:         seg.rateAmount,
             lineTotal,
@@ -670,6 +713,7 @@ async function _generateShortTermInvoice(
             description:       `${unitName} — ${seg.priceName ?? "Default"} rate (${seg.startDate} – ${seg.endDate})`,
             category:          "ROOM_CHARGE",
             unitId:            ui.unitId,
+            vatRate:           ui.vatRate,
             quantity:          billedNights,
             unitPrice:         seg.ratePerNight,
             lineTotal,
@@ -691,6 +735,7 @@ async function _generateShortTermInvoice(
           description:       `${unitName} — ${nights} night(s) × ${rate.toFixed(3)} OMR`,
           category:          "ROOM_CHARGE",
           unitId:            ui.unitId,
+          vatRate:           ui.vatRate,
           quantity:          nights,
           unitPrice:         rate,
           lineTotal,
@@ -702,7 +747,7 @@ async function _generateShortTermInvoice(
       }
     }
 
-    const totalAmount = roundOMR(subtotal - discountAmount);
+    const { taxAmount, totalAmount } = applyVat(lineItemsData, discountAmount, res.vatInclusive);
     const balanceDue  = totalAmount; // no payments yet
 
     const invoice = await tx.invoice.create({
@@ -718,7 +763,8 @@ async function _generateShortTermInvoice(
         monthNumber:    null,
         subtotal,
         discountAmount,
-        taxAmount:      0,
+        taxAmount,
+        vatInclusive:   res.vatInclusive,
         totalAmount,
         amountPaid:     0,
         balanceDue,
@@ -833,9 +879,7 @@ async function _createMonthlyInvoice(opts: {
         : 0;
 
       // Pro-rate: full month billed flat; partial month billed as (rate × days / 30)
-      const amount = period.isFullMonth
-        ? roundOMR(monthlyRate)
-        : roundOMR((monthlyRate / 30) * period.days);
+      const amount = cycleAmount(ui, period);
 
       const unitName = _resolveUnitName(res, ui.unitId) ?? ui.unitId;
 
@@ -852,6 +896,7 @@ async function _createMonthlyInvoice(opts: {
         description:       `${unitName} — ${periodLabel}`,
         category:          "ROOM_CHARGE",
         unitId:            ui.unitId,
+        vatRate:           ui.vatRate,
         quantity,
         unitPrice,
         lineTotal,
@@ -863,8 +908,8 @@ async function _createMonthlyInvoice(opts: {
       });
     }
 
-    const discountAmount = roundOMR(Number(res.discountAmount ?? 0));
-    const totalAmount    = roundOMR(subtotal - discountAmount);
+    const discountAmount = cycleDiscount(res, unitInfos, period);
+    const { taxAmount, totalAmount } = applyVat(lineItemsData, discountAmount, res.vatInclusive);
     const balanceDue     = totalAmount;
 
     const invoice = await tx.invoice.create({
@@ -880,7 +925,8 @@ async function _createMonthlyInvoice(opts: {
         monthNumber:    period.monthNumber,
         subtotal,
         discountAmount,
-        taxAmount:      0,
+        taxAmount,
+        vatInclusive:   res.vatInclusive,
         totalAmount,
         amountPaid:     0,
         balanceDue,
@@ -1066,6 +1112,7 @@ export async function handleEarlyCheckout(
       // Rebuild subtotal from existing line items scaled to actualDays
       // If daily: recalculate via pricing engine; if monthly: pro-rate
       let newSubtotal = 0;
+      const vatLines: { id: string; amount: number; vatRate: number }[] = [];
 
       if (currentInvoice.invoiceType === "MONTHLY") {
         // Pro-rate monthly line items
@@ -1074,6 +1121,7 @@ export async function handleEarlyCheckout(
           if (originalDays <= 0) continue;
           const newLineTotal = roundOMR((Number(li.lineTotal) / originalDays) * actualDays);
           newSubtotal = roundOMR(newSubtotal + newLineTotal);
+          vatLines.push({ id: li.id, amount: newLineTotal, vatRate: Number(li.vatRate) });
 
           await tx.invoiceLineItem.update({
             where: { id: li.id },
@@ -1088,11 +1136,19 @@ export async function handleEarlyCheckout(
         const originalDays = Number(currentInvoice.lineItems.reduce(
           (s, li) => s + Number(li.quantity), 0,
         )) || 1;
-        newSubtotal = roundOMR((Number(currentInvoice.subtotal) / originalDays) * actualDays);
+        for (const li of currentInvoice.lineItems) {
+          const amount = roundOMR((Number(li.lineTotal) / originalDays) * actualDays);
+          newSubtotal = roundOMR(newSubtotal + amount);
+          vatLines.push({ id: li.id, amount, vatRate: Number(li.vatRate) });
+        }
       }
 
       const discountAmount = roundOMR(Number(currentInvoice.discountAmount));
-      const newTotal       = roundOMR(newSubtotal - discountAmount);
+      const vat            = computeVat(vatLines, discountAmount, currentInvoice.vatInclusive);
+      const newTotal       = vat.totalAmount;
+      for (const [i, line] of vatLines.entries()) {
+        await tx.invoiceLineItem.update({ where: { id: line.id }, data: { vatAmount: vat.lineVat[i] } });
+      }
       const amountPaid     = roundOMR(Number(currentInvoice.amountPaid));
       const newBalance     = roundOMR(newTotal - amountPaid);
 
@@ -1105,6 +1161,7 @@ export async function handleEarlyCheckout(
         data: {
           periodEnd:   checkoutDay,
           subtotal:    newSubtotal,
+          taxAmount:   vat.taxAmount,
           totalAmount: newTotal,
           balanceDue:  Math.max(0, newBalance),
           status:      newStatus,
@@ -1189,6 +1246,7 @@ export async function handleOverstay(
           description:       `${unitName} — Overstay ${seg.startDate} – ${seg.endDate}`,
           category:          "OVERSTAY",
           unitId:            ui.unitId,
+          vatRate:           ui.vatRate,
           quantity:          seg.nights,
           unitPrice:         seg.ratePerNight,
           lineTotal,
@@ -1200,7 +1258,7 @@ export async function handleOverstay(
       }
     }
 
-    const totalAmount = subtotal;
+    const { taxAmount, totalAmount } = applyVat(lineItemsData, 0, res.vatInclusive);
     const balanceDue  = totalAmount;
 
     const invoice = await tx.invoice.create({
@@ -1216,7 +1274,8 @@ export async function handleOverstay(
         monthNumber:    null,
         subtotal,
         discountAmount: 0,
-        taxAmount:      0,
+        taxAmount,
+        vatInclusive:   res.vatInclusive,
         totalAmount,
         amountPaid:     0,
         balanceDue,
@@ -1271,6 +1330,7 @@ export async function addExtraCharge(
       rateType: true,
       startDate: true,
       endDate:  true,
+      vatInclusive: true,
       unit:     { select: { property: { select: { id: true } } } },
       reservationUnits: {
         where: { isMovedOut: false },
@@ -1278,6 +1338,8 @@ export async function addExtraCharge(
       },
     },
   });
+
+  const vatRate = serviceVatRate(await loadVatOrg(orgId));
 
   // Fetch existing non-cancelled invoices
   const existingInvoices = await prisma.invoice.findMany({
@@ -1314,6 +1376,7 @@ export async function addExtraCharge(
       res.unit?.property?.id ??
       null;
 
+    const vat = computeVat([{ amount: chargeAmount, vatRate }], 0, res.vatInclusive);
     return prisma.$transaction(async (tx) => {
       const invoiceNumber = await nextInvoiceNumber(orgId, tx);
 
@@ -1329,10 +1392,11 @@ export async function addExtraCharge(
           invoiceType:    "ADDITIONAL",
           subtotal:       chargeAmount,
           discountAmount: 0,
-          taxAmount:      0,
-          totalAmount:    chargeAmount,
+          taxAmount:      vat.taxAmount,
+          vatInclusive:   res.vatInclusive,
+          totalAmount:    vat.totalAmount,
           amountPaid:     0,
-          balanceDue:     chargeAmount,
+          balanceDue:     vat.totalAmount,
           status:         "PENDING",
           issueDate:      today,
           dueDate:        today,
@@ -1346,6 +1410,8 @@ export async function addExtraCharge(
                 quantity:   1,
                 unitPrice:  chargeAmount,
                 lineTotal:  chargeAmount,
+                vatRate,
+                vatAmount:  vat.taxAmount,
                 sortOrder:  0,
               }],
             },
@@ -1371,27 +1437,16 @@ export async function addExtraCharge(
         quantity:   1,
         unitPrice:  chargeAmount,
         lineTotal:  chargeAmount,
+        vatRate,
         sortOrder:  existingLineCount,
       },
     });
 
-    const newSubtotal    = roundOMR(Number(targetInvoice!.subtotal) + chargeAmount);
-    const discountAmount = roundOMR(Number(targetInvoice!.discountAmount));
-    const newTotal       = roundOMR(newSubtotal - discountAmount);
-    const amountPaid     = roundOMR(Number(targetInvoice!.amountPaid));
-    const newBalance     = roundOMR(newTotal - amountPaid);
-
-    const updated = await tx.invoice.update({
-      where: { id: targetInvoice!.id },
-      data: {
-        subtotal:    newSubtotal,
-        totalAmount: newTotal,
-        balanceDue:  Math.max(0, newBalance),
-      },
+    await recalcInvoiceTotals(tx, targetInvoice!.id);
+    return tx.invoice.findUniqueOrThrow({
+      where:   { id: targetInvoice!.id },
       include: { lineItems: true },
     });
-
-    return updated;
   });
 }
 

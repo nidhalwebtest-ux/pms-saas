@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { lineNetOfVat } from "@/lib/vat";
 
 /**
  * VAT Summary — output VAT (on sales) as a monthly tax-period register, for VAT
@@ -7,8 +8,9 @@ import { prisma } from "@/lib/prisma";
  *   vat          = Σ Invoice.taxAmount
  *   taxableSales = Σ (totalAmount − taxAmount)   (net of VAT, after discount)
  *   gross        = Σ totalAmount
- * Bucketed by calendar month (VAT periods). Returns/credit notes carry no tax
- * breakdown in the schema, so they are NOT tax-adjusted here (noted in the UI).
+ * Bucketed by calendar month (VAT periods). Active returns
+ * reverse their VAT in the month they were made. A return that only cancelled
+ * unissued drafts posted nothing, so it is ignored.
  */
 
 const DAY = 86_400_000;
@@ -74,6 +76,15 @@ export async function getVatSummary(params: {
     select: { issueDate: true, totalAmount: true, taxAmount: true },
   });
 
+  const returns = await prisma.return.findMany({
+    where: {
+      organizationId: orgId, status: "active", taxAmount: { gt: 0 },
+      createdAt: { gte: rangeFrom, lt: rangeToExclusive },
+      ...(propertyId ? { invoice: { propertyId } } : {}),
+    },
+    select: { createdAt: true, taxAmount: true, reservation: { select: { vatInclusive: true } }, lineItems: { select: { lineTotal: true, vatAmount: true, vatRate: true } } },
+  });
+
   const taxable = new Array(buckets.length).fill(0);
   const vatArr = new Array(buckets.length).fill(0);
   const grossArr = new Array(buckets.length).fill(0);
@@ -89,6 +100,19 @@ export async function getVatSummary(params: {
     vatArr[bi] = r3(vatArr[bi] + vat);
     taxable[bi] = r3(taxable[bi] + (gross - vat));
     counts[bi]++;
+  }
+
+  for (const ret of returns) {
+    const bi = findBucket(ret.createdAt.getTime());
+    if (bi < 0) continue;
+    const vat = Number(ret.taxAmount);
+    const lineVat = ret.lineItems.reduce((s, li) => s + Number(li.vatAmount), 0);
+    const lineNet = ret.lineItems.reduce((s, li) => s + lineNetOfVat(li, ret.reservation.vatInclusive), 0);
+    // Scale to the VAT actually reversed (some cycles may have been unissued drafts).
+    const net = lineVat > 0 ? r3(lineNet * (vat / lineVat)) : 0;
+    vatArr[bi] = r3(vatArr[bi] - vat);
+    taxable[bi] = r3(taxable[bi] - net);
+    grossArr[bi] = r3(grossArr[bi] - net - vat);
   }
 
   const bucketsOut: VatBucket[] = buckets.map((b, i) => ({

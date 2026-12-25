@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { forbiddenIfNo } from "@/lib/access";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { recalcInvoiceTotals } from "@/lib/vat-server";
 
 // ── Decimal serialisation helper ──────────────────────────────────────────────
 
@@ -104,24 +105,15 @@ export async function PUT(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const subtotal       = Number(invoice.subtotal);
-  const taxAmount      = Number(invoice.taxAmount);
-  const amountPaid     = Number(invoice.amountPaid);
   const discountAmount = body.discountAmount != null
-    ? Math.round(Math.max(0, body.discountAmount) * 1000) / 1000
+    ? Math.round(Math.max(0, Number(body.discountAmount) || 0) * 1000) / 1000
     : Number(invoice.discountAmount);
 
-  const totalAmount = Math.round((subtotal - discountAmount + taxAmount) * 1000) / 1000;
-  const balanceDue  = Math.round(Math.max(0, totalAmount - amountPaid) * 1000) / 1000;
-
-  const updated = await prisma.invoice.update({
-    where: { id },
-    data: {
-      discountAmount,
-      totalAmount,
-      balanceDue,
-      ...(body.notes !== undefined ? { notes: body.notes } : {}),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    if (body.notes !== undefined) {
+      await tx.invoice.update({ where: { id }, data: { notes: body.notes } });
+    }
+    return recalcInvoiceTotals(tx, id, discountAmount);
   });
 
   return NextResponse.json({ invoice: ser(updated) });

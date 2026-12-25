@@ -12,7 +12,7 @@ import SearchBar from "../../_components/SearchBar";
 type Segment = { startDate: string; endDate: string; nights: number; subtotal: number; priceName: string | null };
 type Quote = {
   available: boolean; tooShort: boolean; minNights: number; nights: number;
-  discount: number | null; discountPercent: number | null; total: number | null; segments: Segment[];
+  discount: number | null; discountPercent: number | null; tax?: number | null; taxAdded?: boolean; total: number | null; segments: Segment[];
 };
 
 /**
@@ -92,6 +92,12 @@ function QuoteInner({ unitId, buildingId, basePrice }: { unitId: string; buildin
                   <li className="flex justify-between font-medium text-emerald-700">
                     <span>{fill(dict.search.longStay, { percent: quote.discountPercent ?? 0 })}</span>
                     <span>−{formatMoney(quote.discount, currency, lang)}</span>
+                  </li>
+                )}
+                {quote.taxAdded && !!quote.tax && (
+                  <li className="flex justify-between text-slate-600">
+                    <span>{dict.search.vat}</span>
+                    <span>{formatMoney(quote.tax, currency, lang)}</span>
                   </li>
                 )}
               </ul>

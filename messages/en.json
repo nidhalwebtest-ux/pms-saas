@@ -1,4 +1,13 @@
 {
+  "vatLabels": {
+    "included": "Includes VAT",
+    "added": "VAT",
+    "includedRate": "Includes VAT {rate}%",
+    "addedRate": "VAT {rate}%",
+    "net": "Total excluding VAT",
+    "number": "VAT No.",
+    "taxInvoice": "TAX INVOICE"
+  },
   "search": {
     "open": "Search",
     "placeholder": "Search buildings, tenants, reservations…",
@@ -468,6 +477,7 @@
     "recordPayment": "Record payment",
     "reservationSettings": "Reservation Settings",
     "paymentSettings": "Payment Settings",
+    "vatSettings": "VAT Settings",
     "bankAccounts": "Bank Accounts",
     "returnSettings": "Return Settings",
     "unitSettings": "Unit Settings",
@@ -3410,7 +3420,7 @@
       "colGross": "Gross",
       "grandTotal": "Total",
       "empty": "No issued invoices in this period.",
-      "footer": "Live data · issued invoices by issue date · credit notes not tax-adjusted (no tax field)",
+      "footer": "Live data · issued invoices by issue date · VAT on returns deducted",
       "source": "Source: PMS"
     },
     "revMonth": {
@@ -4490,6 +4500,42 @@
     }
   },
   "settings": {
+    "vat": {
+      "title": "VAT Settings",
+      "subtitle": "Charge VAT on stays and show it on tax invoices.",
+      "save": "Save changes",
+      "revert": "Discard changes",
+      "savedToast": "VAT settings saved.",
+      "enableLabel": "Charge VAT",
+      "enableHint": "Turn on only if your company is registered for VAT.",
+      "newBookingsOnly": "VAT applies to bookings created or edited after you save. Existing bookings and invoices keep their amounts.",
+      "numberLabel": "VAT registration number",
+      "numberHint": "Printed on every tax invoice.",
+      "rateLabel": "VAT rate (%)",
+      "modeLabel": "How your unit prices work",
+      "mode": {
+        "included": {
+          "title": "Prices include VAT",
+          "desc": "The guest pays the same price. At 5%, a price of 105.000 OMR contains 5.000 OMR VAT."
+        },
+        "added": {
+          "title": "Add VAT on top",
+          "desc": "At 5%, a price of 100.000 OMR becomes 105.000 OMR for the guest."
+        }
+      },
+      "buildingsLabel": "Taxable stays by building",
+      "buildingsHint": "Tick the stay types that carry VAT. Ask your accountant whether your monthly rentals are exempt.",
+      "colBuilding": "Building",
+      "colDaily": "Daily stays",
+      "colMonthly": "Monthly stays",
+      "noBuildings": "Add a building first.",
+      "errors": {
+        "unauthorized": "You don't have permission to change VAT settings.",
+        "numberRequired": "Enter your VAT registration number to turn VAT on.",
+        "rateInvalid": "Enter a rate above 0 and up to 100, with at most 2 decimals.",
+        "generic": "Couldn't save. Please try again."
+      }
+    },
     "whatsapp": {
       "title": "WhatsApp Business",
       "subtitle": "Connect your own WhatsApp Business number and manage message templates for guests.",

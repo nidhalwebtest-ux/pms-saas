@@ -12,6 +12,7 @@
     "test:whatsapp": "tsx --test lib/whatsapp/whatsapp.test.ts",
     "test:pricing": "tsx --test lib/saas-pricing.test.ts",
     "verify:integrity": "tsx --env-file=.env scripts/verify-data-integrity.ts",
+    "test:vat": "tsx --test lib/vat.test.ts",
     "test:subscription": "tsx --test lib/subscription.test.ts",
     "test:unit-prices": "TZ=UTC tsx --test lib/unit-prices.test.ts"
   },

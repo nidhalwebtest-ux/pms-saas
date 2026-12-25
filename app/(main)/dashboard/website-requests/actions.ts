@@ -6,6 +6,7 @@ import { createClient } from "@/utils/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/access";
 import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
+import { loadUnitVat } from "@/lib/vat-server";
 import { computeUnitPricings } from "@/lib/reservation-pricing";
 import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict";
 import { generateReservationNumber } from "@/lib/reservation-number";
@@ -80,7 +81,12 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
   // Long-stay discount (Pricing → Stay rules) — the guest was quoted with it.
   const { longStayTiers } = await getOrgStayRules(orgId);
   const accommodation = pricings.reduce((sum, p) => sum + Math.round(p.subtotal * 1000), 0) / 1000;
-  const grand = calculateGrandTotal(pricings.map((p) => p.subtotal), longStayDiscount(accommodation, totalNights, longStayTiers).amount);
+  const vat = await loadUnitVat(orgId, [unit.id], "daily");
+  const grand = calculateGrandTotal(
+    pricings.map((p) => p.subtotal),
+    longStayDiscount(accommodation, totalNights, longStayTiers).amount,
+    { rates: pricings.map((p) => vat.rateOf(p.unitId)), inclusive: vat.inclusive },
+  );
 
   try {
     const reservation = await prisma.$transaction(async (tx) => {
@@ -98,6 +104,7 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
           amount: grand.grandTotal, totalPrice: grand.grandTotal,
           totalAmount: grand.totalAmount, discountAmount: grand.discountAmount,
           taxAmount: grand.taxAmount, grandTotal: grand.grandTotal, amountPaid: 0,
+          vatInclusive: vat.inclusive,
           tenantId: tenant!.id, unitId: unit.id, createdById: actor.id,
         },
       });
@@ -105,7 +112,7 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
         data: pricings.map((up) => ({
           reservationId: res.id, unitId: up.unitId, rateType: up.rateType,
           rateAmount: up.rateAmount, rateSource: up.rateSource, seasonalPriceName: up.seasonalPriceName,
-          nights: up.nights, subtotal: up.subtotal,
+          nights: up.nights, subtotal: up.subtotal, vatRate: vat.rateOf(up.unitId),
           pricingSegments: up.pricingSegments as unknown as Prisma.InputJsonValue,
         })),
       });

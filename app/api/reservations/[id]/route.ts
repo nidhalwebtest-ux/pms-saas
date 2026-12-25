@@ -6,6 +6,7 @@ import { getActor } from "@/lib/current-user";
 import { Prisma } from "@prisma/client";
 import { getDisplayStatus, type StoredStatus } from "@/lib/reservation-status";
 import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
+import { loadUnitVat } from "@/lib/vat-server";
 import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict";
 import { computeUnitPricings, findMonthlyBlock } from "@/lib/reservation-pricing";
 
@@ -216,6 +217,7 @@ export async function GET(
     totalAmount: Number(r.totalAmount).toFixed(3),
     discountAmount: Number(r.discountAmount).toFixed(3),
     taxAmount: Number(r.taxAmount).toFixed(3),
+    vatInclusive: r.vatInclusive,
     grandTotal: grandTotal.toFixed(3),
     amountPaid: amountPaid.toFixed(3),
     balanceDue: Math.max(0, grandTotal + chargesTotal - amountPaid).toFixed(3),
@@ -424,7 +426,10 @@ export async function PUT(
   const unitPricings = await computeUnitPricings(unitIds, rt, startDate, endDate, unitOverrides);
   const totalNights  = calculateNights(startDate, endDate);
   const discount     = Math.max(0, Number(discountRaw) || 0);
-  const grandResult  = calculateGrandTotal(unitPricings.map((u) => u.subtotal), discount);
+  const vat          = await loadUnitVat(actor.organizationId!, unitIds, rt);
+  const grandResult  = calculateGrandTotal(unitPricings.map((u) => u.subtotal), discount, {
+    rates: unitPricings.map((u) => vat.rateOf(u.unitId)), inclusive: vat.inclusive,
+  });
 
   try {
     const updated = await prisma.$transaction(
@@ -453,6 +458,7 @@ export async function PUT(
             discountAmount: grandResult.discountAmount,
             taxAmount:      grandResult.taxAmount,
             grandTotal:     grandResult.grandTotal,
+            vatInclusive:   vat.inclusive,
             tenantId,
             unitId: unitIds.length === 1 ? unitIds[0] : null,
           },
@@ -470,6 +476,7 @@ export async function PUT(
             seasonalPriceName: up.seasonalPriceName,
             nights:            up.nights,
             subtotal:          up.subtotal,
+            vatRate:           vat.rateOf(up.unitId),
             pricingSegments:   up.pricingSegments as unknown as Prisma.InputJsonValue,
           })),
         });

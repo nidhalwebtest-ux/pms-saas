@@ -75,6 +75,7 @@ export default async function ReturnDetailPage({
   const t       = await getTranslations("returns");
   const tPrint  = await getTranslations("returns.print");
   const tDet    = await getTranslations("returns.detail");
+  const tVat    = await getTranslations("vatLabels");
   const tStatus = await getTranslations("returns.statuses");
   const tType   = await getTranslations("returns.types");
 
@@ -217,6 +218,12 @@ export default async function ReturnDetailPage({
                   <dt>{tDet("returnTotal")}</dt>
                   <dd className="ltr-numbers">{returnAmount.toFixed(3)} OMR</dd>
                 </div>
+                {Number(ret.taxAmount) > 0 && (
+                  <div className="flex justify-between text-gray-600">
+                    <dt>{tVat("included")}</dt>
+                    <dd className="ltr-numbers">{Number(ret.taxAmount).toFixed(3)} OMR</dd>
+                  </div>
+                )}
                 {ret.refundRequired ? (
                   <div className={`flex justify-between font-medium ${ret.refundStatus === "COMPLETED" ? "text-green-700" : "text-amber-700"}`}>
                     <dt>{ret.refundStatus === "COMPLETED" ? tDet("refunded") : tDet("refundDue")}</dt>

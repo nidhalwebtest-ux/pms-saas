@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { lineNetOfVat } from "@/lib/vat";
 import type { RevReport, RevBuilding, RevTxn } from "./revenue-by-building";
 
 /**
@@ -38,7 +39,7 @@ export async function getRevenueByTenant(params: {
       id: true, invoiceNumber: true, issueDate: true, propertyId: true, tenantId: true, reservationId: true,
       tenant: { select: { firstName: true, lastName: true } },
       reservation: { select: { reservationNumber: true } },
-      lineItems: { select: { lineTotal: true } },
+      vatInclusive: true, lineItems: { select: { lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -51,8 +52,8 @@ export async function getRevenueByTenant(params: {
       id: true, returnNumber: true, createdAt: true, tenantId: true, reservationId: true,
       invoice: { select: { propertyId: true } },
       tenant: { select: { firstName: true, lastName: true } },
-      reservation: { select: { reservationNumber: true } },
-      lineItems: { select: { lineTotal: true } },
+      reservation: { select: { vatInclusive: true, reservationNumber: true } },
+      lineItems: { select: { lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -75,7 +76,7 @@ export async function getRevenueByTenant(params: {
   // + invoices (one row per invoice under building → tenant)
   for (const inv of invoices) {
     if (!inv.propertyId) continue;
-    const amt = r3(inv.lineItems.reduce((s, li) => s + Number(li.lineTotal), 0));
+    const amt = r3(inv.lineItems.reduce((s, li) => s + lineNetOfVat(li, inv.vatInclusive), 0));
     const b = ensureB(inv.propertyId);
     const guest = nameOf(inv.tenant);
     const tt = ensureT(b, inv.tenantId, guest);
@@ -88,7 +89,7 @@ export async function getRevenueByTenant(params: {
     const pid = ret.invoice?.propertyId;
     if (!pid) continue;
     if (propertyId && pid !== propertyId) continue;
-    const amt = r3(ret.lineItems.reduce((s, li) => s + Number(li.lineTotal), 0));
+    const amt = r3(ret.lineItems.reduce((s, li) => s + lineNetOfVat(li, ret.reservation.vatInclusive), 0));
     const b = ensureB(pid);
     const guest = nameOf(ret.tenant);
     const tt = ensureT(b, ret.tenantId, guest);

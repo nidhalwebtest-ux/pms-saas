@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { lineNetOfVat } from "@/lib/vat";
 
 /**
  * Revenue Trend — net revenue bucketed over time (day / week / month).
@@ -88,7 +89,7 @@ export async function getRevenueTrend(params: {
       periodStart: { gte: rangeFrom, lt: rangeToExclusive },
       ...(propertyId ? { propertyId } : {}),
     },
-    select: { periodStart: true, lineItems: { select: { lineTotal: true } } },
+    select: { periodStart: true, vatInclusive: true, lineItems: { select: { lineTotal: true, vatAmount: true } } },
   });
 
   // Returns are matched to their linked invoice's period, not filtered by
@@ -105,7 +106,7 @@ export async function getRevenueTrend(params: {
     select: {
       createdAt: true,
       invoice: { select: { periodStart: true } },
-      lineItems: { select: { lineTotal: true } },
+      reservation: { select: { vatInclusive: true } }, lineItems: { select: { lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -124,14 +125,14 @@ export async function getRevenueTrend(params: {
     if (!i.periodStart) continue;
     const bi = findBucket(i.periodStart.getTime());
     if (bi < 0) continue;
-    inv[bi] = r3(inv[bi] + i.lineItems.reduce((s, li) => s + Number(li.lineTotal), 0));
+    inv[bi] = r3(inv[bi] + i.lineItems.reduce((s, li) => s + lineNetOfVat(li, i.vatInclusive), 0));
     txc[bi]++;
   }
   for (const r of returns) {
     const bucketDate = r.invoice?.periodStart ?? r.createdAt;
     const bi = findBucket(bucketDate.getTime());
     if (bi < 0) continue;
-    ret[bi] = r3(ret[bi] + r.lineItems.reduce((s, li) => s + Number(li.lineTotal), 0));
+    ret[bi] = r3(ret[bi] + r.lineItems.reduce((s, li) => s + lineNetOfVat(li, r.reservation.vatInclusive), 0));
     txc[bi]++;
   }
 

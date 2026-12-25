@@ -4,6 +4,7 @@ import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
 import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict";
 import { computeUnitPricings, findMonthlyBlock, type UnitOverride } from "@/lib/reservation-pricing";
 import { generateReservationNumber } from "@/lib/reservation-number";
+import { loadUnitVat } from "@/lib/vat-server";
 import { generateInvoicesForReservation } from "@/lib/invoice-engine";
 
 /* ============================================================================
@@ -70,7 +71,10 @@ export async function createReservationCore(
   const unitPricings = await computeUnitPricings(unitIds, rateType, startDate, endDate, unitOverrides);
   const totalNights = calculateNights(startDate, endDate);
   const discount = Math.max(0, Number(input.discountAmount) || 0);
-  const grandResult = calculateGrandTotal(unitPricings.map((u) => u.subtotal), discount);
+  const vat = await loadUnitVat(organizationId, unitIds, rateType);
+  const grandResult = calculateGrandTotal(unitPricings.map((u) => u.subtotal), discount, {
+    rates: unitPricings.map((u) => vat.rateOf(u.unitId)), inclusive: vat.inclusive,
+  });
 
   const orgInvoiceSettings = await prisma.organization.findUnique({
     where: { id: organizationId },
@@ -107,6 +111,7 @@ export async function createReservationCore(
           discountAmount: grandResult.discountAmount,
           taxAmount: grandResult.taxAmount,
           grandTotal: grandResult.grandTotal,
+          vatInclusive: vat.inclusive,
           amountPaid: 0,
           tenantId,
           unitId: unitIds.length === 1 ? unitIds[0] : null,
@@ -124,6 +129,7 @@ export async function createReservationCore(
           seasonalPriceName: up.seasonalPriceName,
           nights: up.nights,
           subtotal: up.subtotal,
+          vatRate: vat.rateOf(up.unitId),
           pricingSegments: up.pricingSegments as unknown as Prisma.InputJsonValue,
         })),
       });

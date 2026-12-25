@@ -86,6 +86,7 @@ export async function GET(
   const { locale, otherLocale, dir, fmtFull, fmtLong } = await getPdfLocaleContext();
   const t       = await getTranslations({ locale, namespace: "pdfs.reservation" });
   const tOther  = await getTranslations({ locale: otherLocale, namespace: "pdfs.reservation" });
+  const tVat    = await getTranslations({ locale, namespace: "vatLabels" });
   const tCommon = await getTranslations({ locale, namespace: "pdfs.common" });
   const tStatus = await getTranslations({ locale, namespace: "reservations.statuses" });
   const tUnitTypes = await getTranslations({ locale, namespace: "reservations.detail.unitTypes" });
@@ -244,6 +245,7 @@ export async function GET(
       ${financialRows}
       ${chargeRows ? `<div style="font-size:10px;color:#d97706;text-transform:uppercase;letter-spacing:0.06em;margin-top:8px;margin-bottom:4px">${escHtml(t("extraCharges"))}</div>${chargeRows}` : ""}
       ${Number(r.discountAmount) > 0 ? `<div class="totals-row"><span>${escHtml(t("discount"))}</span><span class="tone-positive ltr-numbers">-${Number(r.discountAmount).toFixed(3)}</span></div>` : ""}
+      ${Number(r.taxAmount) > 0 ? `<div class="totals-row"><span>${escHtml(tVat(r.vatInclusive ? "included" : "added"))}</span><span class="ltr-numbers">${Number(r.taxAmount).toFixed(3)}</span></div>` : ""}
       <div class="totals-row tone-grand"><span>${escHtml(t("grandTotal"))}</span><span class="ltr-numbers">${escHtml(t("grandTotalAmount", { amount: grandTotal.toFixed(3) }))}</span></div>
       ${r.payments.length > 0 ? `
         <div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.06em;margin-top:16px;margin-bottom:6px">${escHtml(t("paymentsReceived"))}</div>

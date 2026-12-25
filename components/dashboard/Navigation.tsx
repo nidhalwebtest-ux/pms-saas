@@ -154,6 +154,7 @@ const navigationConfig: NavItem[] = [
       { labelKey: "billing", href: "/dashboard/settings/billing" },
       { labelKey: "reservationSettings", href: "/dashboard/settings/reservations" },
       { labelKey: "paymentSettings", href: "/dashboard/settings/payments" },
+      { labelKey: "vatSettings", href: "/dashboard/settings/vat" },
       { labelKey: "returnSettings", href: "/dashboard/settings/returns" },
       { labelKey: "unitSettings", href: "/dashboard/settings/units" },
       { labelKey: "websiteSettings", href: "/dashboard/settings/website" },
@@ -195,6 +196,7 @@ const CHILD_REQUIRES: Record<string, { entity: string; level: PermissionLevel }>
   "/dashboard/settings/billing":           { entity: "organization",         level: "VIEW" }, // subscription: same audience as org settings
   "/dashboard/settings/reservations":      { entity: "settingsReservations", level: "VIEW" },
   "/dashboard/settings/payments":          { entity: "settingsPayments",     level: "VIEW" },
+  "/dashboard/settings/vat":               { entity: "settingsPayments",     level: "VIEW" },
   "/dashboard/settings/returns":           { entity: "settingsReturns",      level: "VIEW" },
   "/dashboard/settings/units":             { entity: "settingsUnits",        level: "VIEW" },
   "/dashboard/settings/website":           { entity: "settingsWebsite",      level: "VIEW" },

@@ -14,6 +14,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getUnitPriceForRange } from "@/lib/pricing";
 import { longStayDiscount } from "@/lib/stay-rules";
+import { calculateGrandTotal } from "@/lib/reservation-engine";
+import { loadUnitVat } from "@/lib/vat-server";
 import { getOrgStayRules } from "@/lib/stay-rules-server";
 import { calculateNights, collapseToSegments, sumSubtotals, type PriceSegment } from "@/lib/reservation-engine";
 import { NON_BLOCKING_STATUSES } from "@/lib/reservation-conflict";
@@ -133,6 +135,9 @@ export type AvailabilityUnit = PublicUnit & {
   /** Long-stay discount (0 when none) and the guest's total after it. */
   discount: number;
   discountPercent: number | null;
+  /** VAT in the total, and whether it was added on top of the listed prices. */
+  tax: number;
+  taxAdded: boolean;
   total: number;
   rateAmount: number;
   priceName: string | null;
@@ -422,20 +427,21 @@ export async function searchAvailability(orgId: string, q: AvailabilityQuery): P
   for (const ru of conflictNew) occupied.add(ru.unitId);
 
   const nights = calculateNights(startDate, endDate);
-  const rules = await getOrgStayRules(orgId);
+  const [rules, vat] = await Promise.all([getOrgStayRules(orgId), loadUnitVat(orgId, unitIds, "daily")]);
 
   return Promise.all(
     units.map(async (u): Promise<AvailabilityUnit> => {
       const base = toPublicUnit(u);
       const available = !occupied.has(u.id);
       if (!available) {
-        return { ...base, available: false, tooShort: false, minNights: rules.defaultMinNights, nights, subtotal: 0, discount: 0, discountPercent: null, total: 0, rateAmount: 0, priceName: null, segments: [] };
+        return { ...base, available: false, tooShort: false, minNights: rules.defaultMinNights, nights, subtotal: 0, discount: 0, discountPercent: null, tax: 0, taxAdded: false, total: 0, rateAmount: 0, priceName: null, segments: [] };
       }
       const priceResult = await getUnitPriceForRange(u.id, startDate, endDate);
       const segments = collapseToSegments(priceResult.dailyBreakdown);
       const subtotal = sumSubtotals(segments.map((s) => s.subtotal));
       const tooShort = nights < priceResult.minNights; // minimum stay: BLOCK online
       const ls = longStayDiscount(subtotal, nights, rules.longStayTiers);
+      const grand = calculateGrandTotal([subtotal], ls.amount, { rates: [vat.rateOf(u.id)], inclusive: vat.inclusive });
       return {
         ...base,
         available: !tooShort,
@@ -445,7 +451,9 @@ export async function searchAvailability(orgId: string, q: AvailabilityQuery): P
         subtotal,
         discount: ls.amount,
         discountPercent: ls.tier?.percent ?? null,
-        total: Math.round((subtotal - ls.amount) * 1000) / 1000,
+        tax: grand.taxAmount,
+        taxAdded: !vat.inclusive && grand.taxAmount > 0,
+        total: grand.grandTotal,
         rateAmount: segments[0]?.ratePerNight ?? 0,
         priceName: segments[0]?.priceName ?? null,
         segments,

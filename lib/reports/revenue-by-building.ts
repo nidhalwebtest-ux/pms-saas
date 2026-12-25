@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { lineNetOfVat } from "@/lib/vat";
 
 /**
  * Revenue by Building report aggregation.
@@ -62,7 +63,7 @@ export async function getRevenueByBuilding(params: {
       id: true, invoiceNumber: true, issueDate: true, propertyId: true, reservationId: true,
       property: { select: { name: true } },
       reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { unitId: true, lineTotal: true, unit: { select: { name: true } } } },
+      vatInclusive: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true } } } },
     },
   });
 
@@ -71,8 +72,8 @@ export async function getRevenueByBuilding(params: {
     select: {
       id: true, returnNumber: true, createdAt: true, reservationId: true,
       invoice: { select: { propertyId: true } },
-      reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { unitId: true, lineTotal: true } },
+      reservation: { select: { vatInclusive: true, reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
+      lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -98,7 +99,7 @@ export async function getRevenueByBuilding(params: {
     const guest = inv.reservation?.tenant ? `${inv.reservation.tenant.firstName ?? ""} ${inv.reservation.tenant.lastName ?? ""}`.trim() : "—";
     for (const li of inv.lineItems) {
       const uid = li.unitId ?? "—";
-      const amt = Number(li.lineTotal);
+      const amt = lineNetOfVat(li, inv.vatInclusive);
       const u = ensureU(b, uid, li.unit?.name ?? unitInfo.get(uid)?.name ?? "—");
       u.rev = r3(u.rev + amt); b.rev = r3(b.rev + amt);
       const key = `inv:${inv.id}`;
@@ -117,7 +118,7 @@ export async function getRevenueByBuilding(params: {
       const pid = info?.propertyId ?? ret.invoice?.propertyId;
       if (!pid) continue;
       if (propertyId && pid !== propertyId) continue;
-      const amt = Number(li.lineTotal);
+      const amt = lineNetOfVat(li, ret.reservation.vatInclusive);
       const b = ensureB(pid, info?.propertyName ?? "—");
       const u = ensureU(b, uid ?? "—", info?.name ?? "—");
       u.rev = r3(u.rev - amt); b.rev = r3(b.rev - amt);

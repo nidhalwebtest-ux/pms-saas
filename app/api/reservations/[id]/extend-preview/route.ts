@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
 import { getUnitPriceForRange } from "@/lib/pricing";
 import { collapseToSegments, roundOMR, calculateNights, countCalendarMonths } from "@/lib/reservation-engine";
+import { computeVat } from "@/lib/vat";
 
 export async function GET(
   req: NextRequest,
@@ -172,9 +173,13 @@ export async function GET(
 
   const allAvailable  = unitResults.every((u) => u.available);
   const someAvailable = unitResults.some((u) => u.available);
-  const extensionTotal = roundOMR(
-    unitResults.filter((u) => u.available).reduce((s, u) => s + u.extensionSubtotal, 0),
+  const vatRates = new Map(r.reservationUnits.map((ru) => [ru.unitId, Number(ru.vatRate)]));
+  const extensionVat = computeVat(
+    unitResults.filter((u) => u.available)
+      .map((u) => ({ amount: u.extensionSubtotal, vatRate: vatRates.get(u.unitId) ?? 0 })),
+    0, r.vatInclusive,
   );
+  const extensionTotal = extensionVat.totalAmount;
 
   const previousGrandTotal = roundOMR(Number(r.grandTotal));
   const previousAmountPaid = roundOMR(Number(r.amountPaid));
@@ -188,7 +193,7 @@ export async function GET(
     units:           unitResults,
     summary: {
       allAvailable, someAvailable,
-      extensionTotal,
+      extensionTotal, extensionTax: extensionVat.taxAmount, vatInclusive: r.vatInclusive,
       previousGrandTotal, previousAmountPaid,
       newGrandTotal, newBalanceDue,
     },

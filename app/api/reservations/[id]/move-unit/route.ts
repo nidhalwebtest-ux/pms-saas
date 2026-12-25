@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
 import { getUnitPriceForRange } from "@/lib/pricing";
 import { roundOMR, calculateNights, countCalendarMonths } from "@/lib/reservation-engine";
+import { computeVat } from "@/lib/vat";
+import { loadUnitVat } from "@/lib/vat-server";
 
 type PricingOption = "charge_difference" | "complimentary" | "apply_new_rate" | "keep_original_rate";
 
@@ -229,6 +231,12 @@ export async function POST(
 
   let newGrandTotal = 0;
 
+  // A booking made without VAT stays without it; otherwise the new building's rule applies.
+  const bookedWithVat = r.reservationUnits.some((ru) => Number(ru.vatRate) > 0);
+  const toVatRate = bookedWithVat
+    ? (await loadUnitVat(actor.organizationId!, [toUnitId], isMonthlyReservation ? "monthly" : "daily")).rateOf(toUnitId)
+    : 0;
+
   await prisma.$transaction(
     async (tx) => {
       const moveReason = reason + (notes ? ` — ${notes}` : "");
@@ -258,6 +266,7 @@ export async function POST(
           rateSource,
           nights: isMonthlyReservation ? remainingMonths : remainingNights,
           subtotal: newUnitSubtotal,
+          vatRate: toVatRate,
           effectiveCheckIn: moveDate,
         },
       });
@@ -272,21 +281,25 @@ export async function POST(
       // Sum all non-moved-out RU subtotals (which now includes the updated old RU and new RU)
       const allRUs = await tx.reservationUnit.findMany({
         where: { reservationId: id },
-        select: { subtotal: true, isMovedOut: true },
+        select: { subtotal: true, vatRate: true, isMovedOut: true },
       });
 
       // Include all RUs (moved-out ones contribute their partial stay costs)
       const newTotalAmount = roundOMR(
         allRUs.reduce((s, ru) => s + Number(ru.subtotal), 0),
       );
-      const discountAmount = roundOMR(Number(r.discountAmount));
-      newGrandTotal = roundOMR(newTotalAmount - discountAmount);
+      const vat = computeVat(
+        allRUs.map((ru) => ({ amount: Number(ru.subtotal), vatRate: Number(ru.vatRate) })),
+        Number(r.discountAmount), r.vatInclusive,
+      );
+      newGrandTotal = vat.totalAmount;
       const totalNights = calculateNights(new Date(r.startDate), new Date(r.endDate));
 
       await tx.reservation.update({
         where: { id },
         data: {
           totalAmount: newTotalAmount,
+          taxAmount: vat.taxAmount,
           grandTotal: newGrandTotal,
           totalNights,
         },

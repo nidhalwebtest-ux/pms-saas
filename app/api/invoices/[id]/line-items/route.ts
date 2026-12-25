@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { forbiddenIfNo } from "@/lib/access";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { manualLineVatRate, recalcInvoiceTotals } from "@/lib/vat-server";
 
 function ser(obj: unknown): unknown {
   return JSON.parse(
@@ -11,41 +12,6 @@ function ser(obj: unknown): unknown {
         : v,
     ),
   );
-}
-
-// ── Recalculate invoice totals from its line items ────────────────────────────
-
-async function recalcInvoiceTotals(invoiceId: string) {
-  const items = await prisma.invoiceLineItem.findMany({
-    where: { invoiceId },
-    select: { lineTotal: true },
-  });
-
-  const invoice = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    select: { discountAmount: true, taxAmount: true, amountPaid: true },
-  });
-
-  if (!invoice) return;
-
-  const subtotal       = items.reduce((s, i) => s + Number(i.lineTotal), 0);
-  const discountAmount = Number(invoice.discountAmount);
-  const taxAmount      = Number(invoice.taxAmount);
-  const amountPaid     = Number(invoice.amountPaid);
-
-  const roundOMR = (v: number) => Math.round(v * 1000) / 1000;
-
-  const totalAmount = roundOMR(subtotal - discountAmount + taxAmount);
-  const balanceDue  = roundOMR(Math.max(0, totalAmount - amountPaid));
-
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: {
-      subtotal:    roundOMR(subtotal),
-      totalAmount,
-      balanceDue,
-    },
-  });
 }
 
 // ── POST /api/invoices/[id]/line-items — add line item ────────────────────────
@@ -112,6 +78,11 @@ export async function POST(
   const maxSort    = invoice.lineItems.reduce((m, i) => Math.max(m, i.sortOrder), 0);
   const sortOrder  = maxSort + 1;
 
+  if (!Number.isFinite(lineTotal) || lineTotal < 0) {
+    return NextResponse.json({ error: "quantity and unitPrice must be positive numbers" }, { status: 400 });
+  }
+  const vatRate = await manualLineVatRate(orgUser.organizationId, id, category ?? "ROOM_CHARGE");
+
   const lineItem = await prisma.invoiceLineItem.create({
     data: {
       invoiceId:     id,
@@ -121,12 +92,13 @@ export async function POST(
       quantity:      qty,
       unitPrice:     price,
       lineTotal,
+      vatRate,
       sortOrder,
       ...(unitId ? { unitId } : {}),
     },
   });
 
-  await recalcInvoiceTotals(id);
+  await prisma.$transaction((tx) => recalcInvoiceTotals(tx, id));
 
   const updatedInvoice = await prisma.invoice.findUnique({
     where: { id },

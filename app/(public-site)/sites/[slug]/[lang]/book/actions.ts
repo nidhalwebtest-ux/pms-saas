@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getUnitPriceForRange } from "@/lib/pricing";
-import { collapseToSegments, sumSubtotals } from "@/lib/reservation-engine";
+import { calculateGrandTotal, collapseToSegments, sumSubtotals } from "@/lib/reservation-engine";
+import { loadUnitVat } from "@/lib/vat-server";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { longStayDiscount } from "@/lib/stay-rules";
 import { getOrgStayRules } from "@/lib/stay-rules-server";
@@ -60,8 +61,13 @@ export async function submitBookingRequest(input: BookingInput): Promise<Booking
   if (priceResult.nights < priceResult.minNights) return { ok: false, error: "min_nights" };
   const segments = collapseToSegments(priceResult.dailyBreakdown);
   const subtotal = sumSubtotals(segments.map((s) => s.subtotal));
-  // Quoted total = after the long-stay discount (re-applied on confirmation).
-  const total = Math.round((subtotal - longStayDiscount(subtotal, priceResult.nights, rules.longStayTiers).amount) * 1000) / 1000;
+  // Quoted total = after the long-stay discount, including VAT (re-applied on confirmation).
+  const vat = await loadUnitVat(site.organizationId, [unit.id], "daily");
+  const total = calculateGrandTotal(
+    [subtotal],
+    longStayDiscount(subtotal, priceResult.nights, rules.longStayTiers).amount,
+    { rates: [vat.rateOf(unit.id)], inclusive: vat.inclusive },
+  ).grandTotal;
 
   const guests = Math.max(1, Math.min(Number(input.guests) || 1, 50));
 

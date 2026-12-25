@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { forbiddenIfNo } from "@/lib/access";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { recalcInvoiceTotals } from "@/lib/vat-server";
 
 function ser(obj: unknown): unknown {
   return JSON.parse(
@@ -11,39 +12,6 @@ function ser(obj: unknown): unknown {
         : v,
     ),
   );
-}
-
-async function recalcInvoiceTotals(invoiceId: string) {
-  const items = await prisma.invoiceLineItem.findMany({
-    where: { invoiceId },
-    select: { lineTotal: true },
-  });
-
-  const invoice = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    select: { discountAmount: true, taxAmount: true, amountPaid: true },
-  });
-
-  if (!invoice) return;
-
-  const subtotal       = items.reduce((s, i) => s + Number(i.lineTotal), 0);
-  const discountAmount = Number(invoice.discountAmount);
-  const taxAmount      = Number(invoice.taxAmount);
-  const amountPaid     = Number(invoice.amountPaid);
-
-  const roundOMR = (v: number) => Math.round(v * 1000) / 1000;
-
-  const totalAmount = roundOMR(subtotal - discountAmount + taxAmount);
-  const balanceDue  = roundOMR(Math.max(0, totalAmount - amountPaid));
-
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: {
-      subtotal:    roundOMR(subtotal),
-      totalAmount,
-      balanceDue,
-    },
-  });
 }
 
 // ── DELETE /api/invoices/[id]/line-items/[itemId] ─────────────────────────────
@@ -90,8 +58,10 @@ export async function DELETE(
     return NextResponse.json({ error: "Line item not found" }, { status: 404 });
   }
 
-  await prisma.invoiceLineItem.delete({ where: { id: itemId } });
-  await recalcInvoiceTotals(id);
+  await prisma.$transaction(async (tx) => {
+    await tx.invoiceLineItem.delete({ where: { id: itemId } });
+    await recalcInvoiceTotals(tx, id);
+  });
 
   const updatedInvoice = await prisma.invoice.findUnique({
     where: { id },

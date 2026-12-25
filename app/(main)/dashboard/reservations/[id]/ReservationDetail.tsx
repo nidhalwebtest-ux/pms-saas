@@ -147,6 +147,7 @@ type ReservationData = {
   totalAmount: string;
   discountAmount: string;
   taxAmount: string;
+  vatInclusive: boolean;
   grandTotal: string;
   amountPaid: string;
   balanceDue: string;
@@ -1786,6 +1787,7 @@ export default function ReservationDetail({ id, allowEarlyCheckIn = false, overp
   const tInvoices   = useTranslations("reservations.detail.invoicesSection");
   const tPricing    = useTranslations("reservations.detail.pricingBreakdown");
   const tFinancial  = useTranslations("reservations.detail.financial");
+  const tVat = useTranslations("vatLabels");
   const tReturns    = useTranslations("reservations.detail.returnsSection");
   const tActivity   = useTranslations("reservations.detail.activitySection");
   const tBanners    = useTranslations("reservations.detail.banners");
@@ -2421,6 +2423,12 @@ export default function ReservationDetail({ id, allowEarlyCheckIn = false, overp
                       ))}
                     </div>
                   )}
+                  {Number(res.taxAmount) > 0 && (
+                    <div className="flex justify-between text-sm text-gray-700">
+                      <span>{tVat(res.vatInclusive ? "included" : "added")}</span>
+                      <span className="ltr-numbers">{Number(res.taxAmount).toFixed(3)} OMR</span>
+                    </div>
+                  )}
                   <div className="flex justify-between font-bold text-gray-900 pt-2 border-t border-gray-200">
                     <span>{tPricing("grandTotal")}</span>
                     <span className="ltr-numbers">{displayGrandTotal.toFixed(3)} OMR</span>
@@ -2459,6 +2467,12 @@ export default function ReservationDetail({ id, allowEarlyCheckIn = false, overp
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-500">{tFinancial("discount")}</span>
                     <span className="text-green-600 ltr-numbers">-{Number(res.discountAmount).toFixed(3)}</span>
+                  </div>
+                )}
+                {Number(res.taxAmount) > 0 && (
+                  <div className="flex justify-between text-sm text-gray-500">
+                    <span>{tVat(res.vatInclusive ? "included" : "added")}</span>
+                    <span className="ltr-numbers">{Number(res.taxAmount).toFixed(3)} OMR</span>
                   </div>
                 )}
                 <div className="flex justify-between font-semibold text-gray-900 pt-2 border-t border-gray-200">

@@ -28,6 +28,7 @@ import {
   recalcReservationGrandTotal,
   type UnitInfo,
 } from "@/lib/invoice-engine";
+import { computeVat } from "@/lib/vat";
 import type { Prisma } from "@prisma/client";
 import { RefundStatus, ReturnType, ReservationStatus } from "@prisma/client";
 
@@ -38,7 +39,9 @@ export interface ReturnLineItemInput {
   description: string;
   quantity:    number;   // nights or months
   unitPrice:   number;   // OMR
-  lineTotal:   number;   // OMR
+  lineTotal:   number;   // OMR, priced like the invoice (VAT inside only when inclusive)
+  vatRate?:    number;   // percent
+  vatAmount?:  number;   // OMR
 }
 
 export interface ReturnPreview {
@@ -47,7 +50,8 @@ export interface ReturnPreview {
   returnDays:        number;
   returnType:        "DAILY" | "MONTHLY";
   lineItems:         ReturnLineItemInput[];
-  returnAmount:      number;
+  returnAmount:      number;   // always includes VAT
+  taxAmount:         number;   // VAT credited (posted invoices only)
   affectedInvoices:  AffectedInvoice[];
   refundRequired:    boolean;
   refundAmount:      number;
@@ -170,6 +174,20 @@ function chargedDailyReturnLines(
   }];
 }
 
+/** Stamp VAT on return lines at the rates booked per unit; returns the VAT total. */
+function applyReturnVat(lines: ReturnLineItemInput[], units: UnitInfo[], inclusive: boolean): number {
+  const rates = new Map(units.map((u) => [u.unitId, u.vatRate]));
+  const vat = computeVat(
+    lines.map((l) => ({ amount: l.lineTotal, vatRate: (l.unitId && rates.get(l.unitId)) || 0 })),
+    0, inclusive,
+  );
+  lines.forEach((l, i) => {
+    l.vatRate   = (l.unitId && rates.get(l.unitId)) || 0;
+    l.vatAmount = vat.lineVat[i];
+  });
+  return vat.taxAmount;
+}
+
 // ── Calculate daily return preview ────────────────────────────────────────────
 
 export async function previewDailyReturn(params: {
@@ -285,6 +303,10 @@ export async function previewDailyReturn(params: {
     }
   }
 
+  // Credit the VAT charged on the returned nights too.
+  const taxAmount = applyReturnVat(lineItems, unitInfos, res.vatInclusive);
+  if (!res.vatInclusive) returnAmount = roundOMR(returnAmount + taxAmount);
+
   // Find the invoice that covers the returned period (SHORT_TERM invoice for daily)
   const invoice = res.invoices.find((inv) =>
     inv.invoiceType === "SHORT_TERM" || inv.invoiceType === "OVERSTAY"
@@ -331,6 +353,7 @@ export async function previewDailyReturn(params: {
     returnType:       "DAILY",
     lineItems,
     returnAmount,
+    taxAmount,
     affectedInvoices,
     refundRequired,
     refundAmount,
@@ -423,6 +446,7 @@ export async function previewMonthlyReturn(params: {
   let returnAmount  = 0;
   let refundAmount  = 0;
   let refundRequired = false;
+  let taxAmount    = 0;
 
   for (const period of periodsToReturn) {
     const periodKey = toDay(period.periodStart).toISOString();
@@ -460,6 +484,10 @@ export async function previewMonthlyReturn(params: {
       // under CREDIT) gets a return credit applied instead — invoice untouched.
       if (invoice.status === "DRAFT" && settings.draftPolicy === "CANCEL") {
         invoicesToCancel.push(invoice.id);
+      } else {
+        // The whole invoice is credited, so its whole VAT is too. Cancelled
+        // drafts never posted VAT, so they have none to reverse.
+        taxAmount = roundOMR(taxAmount + Number(invoice.taxAmount));
       }
 
       affectedInvoices.push({
@@ -477,6 +505,9 @@ export async function previewMonthlyReturn(params: {
     }
   }
 
+  const lineTax = applyReturnVat(lineItems, unitInfos, res.vatInclusive);
+  if (!res.vatInclusive) returnAmount = roundOMR(returnAmount + lineTax);
+
   return {
     returnFrom:      newOut,
     returnTo:        origOut,
@@ -484,6 +515,7 @@ export async function previewMonthlyReturn(params: {
     returnType:      "MONTHLY",
     lineItems,
     returnAmount,
+    taxAmount,
     affectedInvoices,
     refundRequired,
     refundAmount,
@@ -915,6 +947,7 @@ async function _createReturnRecord(
       returnDays:     preview.returnDays,
       returnType:     preview.returnType as ReturnType,
       returnAmount:   preview.returnAmount,
+      taxAmount:      preview.taxAmount,
       refundRequired: preview.refundRequired,
       refundAmount:   preview.refundAmount,
       refundStatus:   preview.refundRequired
@@ -932,6 +965,8 @@ async function _createReturnRecord(
           quantity:       li.quantity,
           unitPrice:      li.unitPrice,
           lineTotal:      li.lineTotal,
+          vatRate:        li.vatRate ?? 0,
+          vatAmount:      li.vatAmount ?? 0,
         })),
       },
     },

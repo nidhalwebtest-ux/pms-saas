@@ -73,6 +73,7 @@ export async function GET(
   const dfLoc   = isAr ? arLocale : enLocale;
   const tP      = await getTranslations("returns.print");
   const tDet    = await getTranslations("returns.detail");
+  const tVat    = await getTranslations("vatLabels");
   const tStatus = await getTranslations("returns.statuses");
   const tType   = await getTranslations("returns.types");
 
@@ -149,6 +150,7 @@ export async function GET(
   const totalsBox = renderTotalsBox({
     rows: [
       { label: tDet("returnTotal"), value: `${returnAmount.toFixed(3)} OMR`, tone: "grand", ltrNumbers: true },
+      ...(Number(ret.taxAmount) > 0 ? [{ label: tVat("included"), value: `${Number(ret.taxAmount).toFixed(3)} OMR`, ltrNumbers: true }] : []),
       ret.refundRequired
         ? { label: ret.refundStatus === "COMPLETED" ? tDet("refunded") : tDet("refundDue"), value: `${refundAmount.toFixed(3)} OMR`, tone: ret.refundStatus === "COMPLETED" ? "positive" as const : "warning" as const, ltrNumbers: true }
         : { label: tDet("refund"), value: tDet("noRefund"), tone: "muted" as const },

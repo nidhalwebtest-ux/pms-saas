@@ -156,6 +156,7 @@ export default async function InvoiceDetailPage({
   const t       = await getTranslations("invoices");
   const tStatus = await getTranslations("invoices.statuses");
   const tDet    = await getTranslations("invoices.detail");
+  const tVat = await getTranslations("vatLabels");
   const tType   = await getTranslations("invoices.types");
   const tMethod = await getTranslations("invoices.paymentMethods");
   const tRetStatus = await getTranslations("returns.statuses");
@@ -378,7 +379,7 @@ export default async function InvoiceDetailPage({
                 )}
                 {tax > 0 && (
                   <div className="flex justify-between text-gray-600">
-                    <dt>{tDet("tax")}</dt>
+                    <dt>{tVat(invoice.vatInclusive ? "included" : "added")}</dt>
                     <dd className="ltr-numbers">{tax.toFixed(3)} OMR</dd>
                   </div>
                 )}

@@ -89,6 +89,12 @@ export default async function BookPage({
                       <span>−{formatMoney(quote.discount, site.currency, lang)}</span>
                     </li>
                   )}
+                  {quote.taxAdded && !!quote.tax && (
+                    <li className="flex justify-between text-slate-600">
+                      <span>{dict.search.vat}</span>
+                      <span>{formatMoney(quote.tax, site.currency, lang)}</span>
+                    </li>
+                  )}
                 </ul>
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
                   <span className="text-sm font-medium text-slate-500">{dict.common.total} · {fill(dict.search.forNights, { n: quote.nights })}</span>

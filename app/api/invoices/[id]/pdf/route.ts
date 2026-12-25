@@ -81,6 +81,7 @@ export async function GET(
   const tPrint  = await getTranslations("invoices.print");
   const tStatus = await getTranslations("invoices.statuses");
   const tMethod = await getTranslations("invoices.paymentMethods");
+  const tVat    = await getTranslations("vatLabels");
 
   const fmtDate = (d: Date | string) => format(new Date(d), "d MMM yyyy", { locale: dfLoc });
   const tryT = (fn: (k: string) => string, key: string, fallback?: string): string => {
@@ -98,18 +99,19 @@ export async function GET(
   const subtotal    = Number(invoice.subtotal);
   const discount    = Number(invoice.discountAmount);
   const tax         = Number(invoice.taxAmount);
+  const vatRates    = [...new Set(invoice.lineItems.filter((li) => Number(li.vatAmount) > 0).map((li) => Number(li.vatRate)))].join(" / ");
 
   const isPaid = invoice.status === "PAID" || balanceDue <= 0;
   const isOverdue =
-    (invoice.status === "ISSUED" || invoice.status === "PARTIALLY_PAID") &&
-    new Date(invoice.dueDate) < new Date();
+    (invoice.status === "PENDING" || invoice.status === "ISSUED" || invoice.status === "PARTIALLY_PAID") &&
+    invoice.dueDate.toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10);
 
   const nights = Math.round(
     (new Date(reservation.endDate).getTime() - new Date(reservation.startDate).getTime()) / 86_400_000,
   );
 
   const statusKey: Record<string, string> = {
-    DRAFT: "draft", ISSUED: "issued", PARTIALLY_PAID: "partiallyPaid", PAID: "paid", CANCELLED: "cancelled",
+    DRAFT: "draft", PENDING: "pending", ISSUED: "issued", PARTIALLY_PAID: "partiallyPaid", PAID: "paid", CANCELLED: "cancelled",
   };
   const statusLabel = tryT(tStatus, statusKey[invoice.status] ?? invoice.status, invoice.status);
 
@@ -197,7 +199,10 @@ export async function GET(
     rows: [
       { label: tPrint("subtotal"), value: `${subtotal.toFixed(3)} OMR`, ltrNumbers: true },
       ...(discount > 0 ? [{ label: tPrint("discount"), value: `−${discount.toFixed(3)} OMR`, tone: "positive" as const, ltrNumbers: true }] : []),
-      ...(tax > 0 ? [{ label: tPrint("tax"), value: `${tax.toFixed(3)} OMR`, ltrNumbers: true }] : []),
+      ...(tax > 0 ? [
+        { label: tVat("net"), value: `${(totalAmount - tax).toFixed(3)} OMR`, ltrNumbers: true },
+        { label: tVat("addedRate", { rate: vatRates }), value: `${tax.toFixed(3)} OMR`, ltrNumbers: true },
+      ] : []),
       { label: tPrint("total"), value: `${totalAmount.toFixed(3)} OMR`, tone: "grand", ltrNumbers: true },
       ...(amountPaid > 0 ? [{ label: tPrint("totalPaid"), value: `−${amountPaid.toFixed(3)} OMR`, tone: "positive" as const, ltrNumbers: true }] : []),
       { label: tPrint("balanceDue"), value: `${balanceDue.toFixed(3)} OMR`, tone: balanceDue <= 0 ? "positive" : "negative", ltrNumbers: true },
@@ -237,8 +242,9 @@ export async function GET(
       org.address ?? "",
       org.city ? `${org.city}${org.area ? `, ${org.area}` : ""}` : "",
       org.phone ?? "",
+      tax > 0 && org.vatNumber ? `${tVat("number")} ${org.vatNumber}` : "",
     ].filter(Boolean),
-    docTitle: tPrint("invoiceHeading"),
+    docTitle: tax > 0 ? tVat("taxInvoice") : tPrint("invoiceHeading"),
     metaRows: [
       { label: tPrint("invoiceMeta.invoiceNo"), value: invoice.invoiceNumber, ltrNumbers: true },
       { label: tPrint("invoiceMeta.issueDate"), value: fmtDate(invoice.issueDate), ltrNumbers: true },

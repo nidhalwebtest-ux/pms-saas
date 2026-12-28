@@ -45,8 +45,8 @@ June-September) and long-term monthly rentals.
 
 ### Invoicing
 - Invoices created ONLY when user clicks "Generate Invoices" on a confirmed reservation
-- Short-term stays (daily, ≤30 nights): ONE invoice for entire stay
-- Long-term stays (monthly): ONE invoice per billing cycle. Billing cycle follows 
+- Daily-rate stays (any length): ONE invoice for entire stay
+- Monthly-rate stays: ONE invoice per billing cycle. Billing cycle follows 
   check-in day (check-in on 15th = billing 15th to 15th each month)
 - Invoice statuses: DRAFT, PENDING, PARTIALLY_PAID, PAID, RETURNED, CANCELLED
 - DRAFT = monthly cycle pre-created but not yet issued (no revenue posted, waiting for receptionist to click "Issue")

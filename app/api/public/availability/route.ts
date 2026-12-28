@@ -65,6 +65,8 @@ export async function GET(req: NextRequest) {
       discount: site.showPrices ? u.discount : null,
       discountPercent: site.showPrices ? u.discountPercent : null,
       tax: site.showPrices ? u.tax : null,
+      serviceCharge: site.showPrices ? u.serviceCharge : null,
+      tourismFee: site.showPrices ? u.tourismFee : null,
       taxAdded: u.taxAdded,
       total: site.showPrices ? u.total : null,
       rateAmount: site.showPrices ? u.rateAmount : null,

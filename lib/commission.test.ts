@@ -115,8 +115,10 @@ test("check-out plan and cancelled stays", () => {
 });
 
 test("rent net of VAT, discount and credits", () => {
-  assert.equal(netRent({ rent: 525, vatRate: 5, vatInclusive: true, subtotal: 3150, discount: 0 }), 500);
-  assert.equal(netRent({ rent: 500, vatRate: 5, vatInclusive: false, subtotal: 3000, discount: 300 }), 450);
+  const rates = { vatRate: 5, serviceRate: 0, tourismRate: 0, vatOnFees: true };
+  assert.equal(netRent({ rent: 588, ...rates, serviceRate: 8, tourismRate: 4, vatInclusive: true, subtotal: 588, discount: 0 }), 500);
+  assert.equal(netRent({ rent: 525, ...rates, vatInclusive: true, subtotal: 3150, discount: 0 }), 500);
+  assert.equal(netRent({ rent: 500, ...rates, vatInclusive: false, subtotal: 3000, discount: 300 }), 450);
   assert.equal(rentAfterCredit(500, 525, 262.5), 250);
   assert.equal(rentAfterCredit(500, 525, 600), 0);
 });

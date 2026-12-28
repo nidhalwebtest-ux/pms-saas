@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { forbiddenIfNo } from "@/lib/access";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
-import { manualLineVatRate, recalcInvoiceTotals } from "@/lib/vat-server";
+import { manualLineRates, recalcInvoiceTotals } from "@/lib/vat-server";
 
 function ser(obj: unknown): unknown {
   return JSON.parse(
@@ -81,7 +81,7 @@ export async function POST(
   if (!Number.isFinite(lineTotal) || lineTotal < 0) {
     return NextResponse.json({ error: "quantity and unitPrice must be positive numbers" }, { status: 400 });
   }
-  const vatRate = await manualLineVatRate(orgUser.organizationId, id, category ?? "ROOM_CHARGE");
+  const rates = await manualLineRates(orgUser.organizationId, id, category ?? "ROOM_CHARGE");
 
   const lineItem = await prisma.invoiceLineItem.create({
     data: {
@@ -92,7 +92,7 @@ export async function POST(
       quantity:      qty,
       unitPrice:     price,
       lineTotal,
-      vatRate,
+      ...rates,
       sortOrder,
       ...(unitId ? { unitId } : {}),
     },

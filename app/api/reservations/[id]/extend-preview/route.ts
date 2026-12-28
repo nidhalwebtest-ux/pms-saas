@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
 import { getUnitPriceForRange } from "@/lib/pricing";
 import { collapseToSegments, roundOMR, calculateNights, countCalendarMonths } from "@/lib/reservation-engine";
-import { computeVat } from "@/lib/vat";
+import { computeVat, NO_RATES, ratesOf } from "@/lib/vat";
 
 export async function GET(
   req: NextRequest,
@@ -173,11 +173,11 @@ export async function GET(
 
   const allAvailable  = unitResults.every((u) => u.available);
   const someAvailable = unitResults.some((u) => u.available);
-  const vatRates = new Map(r.reservationUnits.map((ru) => [ru.unitId, Number(ru.vatRate)]));
+  const unitRates = new Map(r.reservationUnits.map((ru) => [ru.unitId, ratesOf(ru)]));
   const extensionVat = computeVat(
     unitResults.filter((u) => u.available)
-      .map((u) => ({ amount: u.extensionSubtotal, vatRate: vatRates.get(u.unitId) ?? 0 })),
-    0, r.vatInclusive,
+      .map((u) => ({ amount: u.extensionSubtotal, ...(unitRates.get(u.unitId) ?? NO_RATES) })),
+    0, r,
   );
   const extensionTotal = extensionVat.totalAmount;
 

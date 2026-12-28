@@ -61,12 +61,12 @@ export async function submitBookingRequest(input: BookingInput): Promise<Booking
   if (priceResult.nights < priceResult.minNights) return { ok: false, error: "min_nights" };
   const segments = collapseToSegments(priceResult.dailyBreakdown);
   const subtotal = sumSubtotals(segments.map((s) => s.subtotal));
-  // Quoted total = after the long-stay discount, including VAT (re-applied on confirmation).
+  // Quoted total = after the long-stay discount, including VAT and fees (re-applied on confirmation).
   const vat = await loadUnitVat(site.organizationId, [unit.id], "daily");
   const total = calculateGrandTotal(
     [subtotal],
     longStayDiscount(subtotal, priceResult.nights, rules.longStayTiers).amount,
-    { rates: [vat.rateOf(unit.id)], inclusive: vat.inclusive },
+    { rates: [vat.ratesOf(unit.id)], terms: vat.terms },
   ).grandTotal;
 
   const guests = Math.max(1, Math.min(Number(input.guests) || 1, 50));

@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { lineRevenue } from "@/lib/vat";
 
 /**
  * VAT Summary — output VAT (on sales) as a monthly tax-period register, for VAT
  * return filing. Based on issued invoices (status not DRAFT/CANCELLED/VOID) by
  * issueDate:
  *   vat          = Σ Invoice.taxAmount
- *   taxableSales = Σ (totalAmount − taxAmount)   (net of VAT, after discount)
+ *   taxableSales = Σ (totalAmount − taxAmount)   (net of VAT, after discount;
+ *                  tourism fee and service charge only when VAT is charged on them)
  *   gross        = Σ totalAmount
  * Bucketed by calendar month (VAT periods). Active returns
  * reverse their VAT in the month they were made. A return that only cancelled
@@ -38,7 +39,7 @@ export interface VatReport {
   rangeDays: number;
 }
 
-function monthBuckets(fromMs: number, toExclusiveMs: number): { startMs: number; endMs: number }[] {
+export function monthBuckets(fromMs: number, toExclusiveMs: number): { startMs: number; endMs: number }[] {
   const out: { startMs: number; endMs: number }[] = [];
   let cur = Date.UTC(new Date(fromMs).getUTCFullYear(), new Date(fromMs).getUTCMonth(), 1);
   while (cur < toExclusiveMs) {
@@ -73,7 +74,7 @@ export async function getVatSummary(params: {
       issueDate: { gte: rangeFrom, lt: rangeToExclusive },
       ...(propertyId ? { propertyId } : {}),
     },
-    select: { issueDate: true, totalAmount: true, taxAmount: true },
+    select: { issueDate: true, totalAmount: true, taxAmount: true, serviceCharge: true, tourismFee: true, vatOnFees: true },
   });
 
   const returns = await prisma.return.findMany({
@@ -82,7 +83,7 @@ export async function getVatSummary(params: {
       createdAt: { gte: rangeFrom, lt: rangeToExclusive },
       ...(propertyId ? { invoice: { propertyId } } : {}),
     },
-    select: { createdAt: true, taxAmount: true, reservation: { select: { vatInclusive: true } }, lineItems: { select: { lineTotal: true, vatAmount: true, vatRate: true } } },
+    select: { createdAt: true, taxAmount: true, serviceCharge: true, tourismFee: true, reservation: { select: { vatInclusive: true, vatOnFees: true } }, lineItems: { select: { lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true, vatRate: true } } },
   });
 
   const taxable = new Array(buckets.length).fill(0);
@@ -98,7 +99,8 @@ export async function getVatSummary(params: {
     const vat = Number(inv.taxAmount);
     grossArr[bi] = r3(grossArr[bi] + gross);
     vatArr[bi] = r3(vatArr[bi] + vat);
-    taxable[bi] = r3(taxable[bi] + (gross - vat));
+    const fees = Number(inv.serviceCharge) + Number(inv.tourismFee);
+    taxable[bi] = r3(taxable[bi] + (gross - vat - (inv.vatOnFees ? 0 : fees)));
     counts[bi]++;
   }
 
@@ -107,12 +109,13 @@ export async function getVatSummary(params: {
     if (bi < 0) continue;
     const vat = Number(ret.taxAmount);
     const lineVat = ret.lineItems.reduce((s, li) => s + Number(li.vatAmount), 0);
-    const lineNet = ret.lineItems.reduce((s, li) => s + lineNetOfVat(li, ret.reservation.vatInclusive), 0);
+    const lineNet = ret.lineItems.reduce((s, li) => s + lineRevenue(li, ret.reservation.vatInclusive), 0);
     // Scale to the VAT actually reversed (some cycles may have been unissued drafts).
     const net = lineVat > 0 ? r3(lineNet * (vat / lineVat)) : 0;
     vatArr[bi] = r3(vatArr[bi] - vat);
-    taxable[bi] = r3(taxable[bi] - net);
-    grossArr[bi] = r3(grossArr[bi] - net - vat);
+    const fees = Number(ret.serviceCharge) + Number(ret.tourismFee);
+    taxable[bi] = r3(taxable[bi] - net - (ret.reservation.vatOnFees ? fees : 0));
+    grossArr[bi] = r3(grossArr[bi] - net - fees - vat);
   }
 
   const bucketsOut: VatBucket[] = buckets.map((b, i) => ({

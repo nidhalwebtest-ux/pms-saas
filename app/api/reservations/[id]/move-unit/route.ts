@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
 import { calculateNights, roundOMR, countCalendarMonths } from "@/lib/reservation-engine";
 import { billUnitMove, loadMovePricing } from "@/lib/move-billing";
-import { computeVat } from "@/lib/vat";
+import { computeVat, NO_RATES, ratesOf, taxTotals } from "@/lib/vat";
 import { loadUnitVat } from "@/lib/vat-server";
 
 type PricingOption = "charge_difference" | "complimentary" | "apply_new_rate" | "keep_original_rate";
@@ -166,11 +166,17 @@ export async function POST(
   let newGrandTotal = 0;
   let billing = { billed: 0, invoiceNumber: null as string | null, notCredited: 0 };
 
-  // A booking made without VAT stays without it; otherwise the new building's rule applies.
-  const bookedWithVat = r.reservationUnits.some((ru) => Number(ru.vatRate) > 0);
-  const toVatRate = bookedWithVat
-    ? (await loadUnitVat(actor.organizationId!, [toUnitId], isMonthlyReservation ? "monthly" : "daily")).rateOf(toUnitId)
-    : 0;
+  // A booking made without VAT stays without it; otherwise the new building's rule
+  // applies. The same goes for the fees.
+  const booked = r.reservationUnits.map(ratesOf);
+  const bookedWithVat  = booked.some((x) => x.vatRate > 0);
+  const bookedWithFees = booked.some((x) => x.serviceRate > 0 || x.tourismRate > 0);
+  const toRates = { ...NO_RATES };
+  if (bookedWithVat || bookedWithFees) {
+    const now = (await loadUnitVat(actor.organizationId!, [toUnitId], isMonthlyReservation ? "monthly" : "daily")).ratesOf(toUnitId);
+    if (bookedWithVat) toRates.vatRate = now.vatRate;
+    if (bookedWithFees) { toRates.serviceRate = now.serviceRate; toRates.tourismRate = now.tourismRate; }
+  }
 
   await prisma.$transaction(
     async (tx) => {
@@ -207,7 +213,7 @@ export async function POST(
           subtotal: next.subtotal,
           ...(next.segments ? { pricingSegments: next.segments as unknown as Prisma.InputJsonValue } : {}),
           effectiveCheckOut: fromRU.effectiveCheckOut,
-          vatRate: toVatRate,
+          ...toRates,
           effectiveCheckIn: moveDate,
         },
       });
@@ -222,7 +228,7 @@ export async function POST(
       // Sum all non-moved-out RU subtotals (which now includes the updated old RU and new RU)
       const allRUs = await tx.reservationUnit.findMany({
         where: { reservationId: id },
-        select: { subtotal: true, vatRate: true, isMovedOut: true },
+        select: { subtotal: true, vatRate: true, serviceRate: true, tourismRate: true, isMovedOut: true },
       });
 
       // Include all RUs (moved-out ones contribute their partial stay costs)
@@ -230,8 +236,8 @@ export async function POST(
         allRUs.reduce((s, ru) => s + Number(ru.subtotal), 0),
       );
       const vat = computeVat(
-        allRUs.map((ru) => ({ amount: Number(ru.subtotal), vatRate: Number(ru.vatRate) })),
-        Number(r.discountAmount), r.vatInclusive,
+        allRUs.map((ru) => ({ amount: Number(ru.subtotal), ...ratesOf(ru) })),
+        Number(r.discountAmount), r,
       );
       newGrandTotal = vat.totalAmount;
       const totalNights = calculateNights(new Date(r.startDate), new Date(r.endDate));
@@ -240,7 +246,7 @@ export async function POST(
         where: { id },
         data: {
           totalAmount: newTotalAmount,
-          taxAmount: vat.taxAmount,
+          ...taxTotals(vat),
           grandTotal: newGrandTotal,
           totalNights,
         },
@@ -249,7 +255,7 @@ export async function POST(
       billing = await billUnitMove(tx, {
         organizationId: actor.organizationId!, userId: actor.id, reservation: r,
         from: { unitId: fromUnitId, name: fromUnit.name }, to: { unitId: toUnitId, name: toUnit.name, propertyId: toUnit.propertyId },
-        pricing, newRate: next.rate, newSubtotal: next.subtotal, vatRate: toVatRate,
+        pricing, newRate: next.rate, newSubtotal: next.subtotal, rates: toRates,
       });
 
       // e. Flip unit statuses for any move whose effective date is today or

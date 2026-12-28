@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/utils/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { taxRows } from "@/lib/vat";
 import { verifyShareFromRequest } from "@/lib/share-token";
 import { getDisplayStatus, type StoredStatus } from "@/lib/reservation-status";
 import { DISPLAY_STATUS_KEY, getPdfLocaleContext } from "@/lib/pdf-i18n";
@@ -245,7 +246,7 @@ export async function GET(
       ${financialRows}
       ${chargeRows ? `<div style="font-size:10px;color:#d97706;text-transform:uppercase;letter-spacing:0.06em;margin-top:8px;margin-bottom:4px">${escHtml(t("extraCharges"))}</div>${chargeRows}` : ""}
       ${Number(r.discountAmount) > 0 ? `<div class="totals-row"><span>${escHtml(t("discount"))}</span><span class="tone-positive ltr-numbers">-${Number(r.discountAmount).toFixed(3)}</span></div>` : ""}
-      ${Number(r.taxAmount) > 0 ? `<div class="totals-row"><span>${escHtml(tVat(r.vatInclusive ? "included" : "added"))}</span><span class="ltr-numbers">${Number(r.taxAmount).toFixed(3)}</span></div>` : ""}
+      ${taxRows(r).map((x) => `<div class="totals-row"><span>${escHtml(tVat(x.label))}</span><span class="ltr-numbers">${x.amount.toFixed(3)}</span></div>`).join("")}
       <div class="totals-row tone-grand"><span>${escHtml(t("grandTotal"))}</span><span class="ltr-numbers">${escHtml(t("grandTotalAmount", { amount: grandTotal.toFixed(3) }))}</span></div>
       ${r.payments.length > 0 ? `
         <div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.06em;margin-top:16px;margin-bottom:6px">${escHtml(t("paymentsReceived"))}</div>

@@ -37,7 +37,7 @@ export const REPORT_GROUP_SLUGS: { group: string; slugs: string[] }[] = [
   { group: "occupancy",   slugs: ["occupancy-by-building", "occupancy-trend", "vacancy-analysis", "avg-length-of-stay", "khareef-performance"] },
   { group: "financial",   slugs: ["aging-receivables", "outstanding-balances", "cash-flow", "pnl-by-building", "expense-breakdown", "spend-by-vendor", "commissions"] },
   { group: "operational", slugs: ["receptionist-performance", "tenant-reports", "maintenance", "booking-sources", "cancellation-analysis", "target-vs-actual"] },
-  { group: "tax",         slugs: ["vat-summary", "revenue-by-month", "annual-summary"] },
+  { group: "tax",         slugs: ["vat-summary", "tourism-fees", "revenue-by-month", "annual-summary"] },
 ];
 export const REPORT_ENTITY_KEYS: string[] = REPORT_GROUP_SLUGS.flatMap((g) => g.slugs.map(reportKey));
 

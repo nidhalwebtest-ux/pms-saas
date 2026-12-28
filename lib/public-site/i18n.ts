@@ -37,7 +37,7 @@ const en = {
     request: "Request booking", forNights: "for {n} nights", editSearch: "Edit search",
     pickDates: "Pick your dates to see availability and prices.",
     minStay: "The minimum stay for these dates is {n} nights.",
-    vat: "VAT", longStay: "Long-stay discount ({percent}%)", subtotal: "Subtotal",
+    vat: "VAT", serviceCharge: "Service charge", tourismFee: "Tourism fee", longStay: "Long-stay discount ({percent}%)", subtotal: "Subtotal",
   },
   unit: {
     overview: "Overview", pricing: "Pricing", selectDates: "Select dates to see the total for your stay.",
@@ -98,7 +98,7 @@ const ar: typeof en = {
     request: "طلب الحجز", forNights: "لمدة {n} ليالٍ", editSearch: "تعديل البحث",
     pickDates: "اختر تواريخك لعرض التوفر والأسعار.",
     minStay: "الحد الأدنى للإقامة في هذه التواريخ {n} ليالٍ.",
-    vat: "ضريبة القيمة المضافة", longStay: "خصم الإقامة الطويلة ({percent}%)", subtotal: "المجموع الفرعي",
+    vat: "ضريبة القيمة المضافة", serviceCharge: "رسوم الخدمة", tourismFee: "الرسوم السياحية", longStay: "خصم الإقامة الطويلة ({percent}%)", subtotal: "المجموع الفرعي",
   },
   unit: {
     overview: "نظرة عامة", pricing: "الأسعار", selectDates: "اختر التواريخ لعرض إجمالي إقامتك.",

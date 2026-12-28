@@ -4,7 +4,7 @@ import {
   BROKER_PAY_PLANS, brokerDues, computeCommission, netRent, parseCommissionValue, parsePercent, rentAfterCredit,
   type BrokerPayPlan, type CommissionTerms, type CommissionType,
 } from "@/lib/commission";
-import { invoiceLineRevenue, spreadDiscount } from "@/lib/vat";
+import { invoiceLineRevenue, ratesOf, spreadDiscount, sumTaxes } from "@/lib/vat";
 
 type Db = Prisma.TransactionClient;
 
@@ -77,8 +77,8 @@ export async function resolveCommissionTerms(
 
 /** Every Reservation field commission is calculated from. */
 export const COMMISSION_SELECT = {
-  status: true, totalAmount: true, discountAmount: true, taxAmount: true,
-  vatInclusive: true, grandTotal: true,
+  status: true, totalAmount: true, discountAmount: true, taxAmount: true, serviceCharge: true, tourismFee: true,
+  vatInclusive: true, vatOnFees: true, grandTotal: true,
   channelCommissionRate: true, brokerId: true,
   brokerCommissionType: true, brokerCommissionValue: true,
   returns: { where: { status: "active" }, select: { returnAmount: true } },
@@ -89,15 +89,15 @@ export const COMMISSION_SELECT = {
     select: {
       status: true, issueDate: true, monthNumber: true, totalAmount: true, creditedAmount: true,
       discountAmount: true, vatInclusive: true,
-      lineItems: { select: { category: true, lineTotal: true, vatAmount: true } },
+      lineItems: { select: { category: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } },
     },
   },
-  reservationUnits: { select: { rateAmount: true, vatRate: true, subtotal: true, effectiveCheckIn: true } },
+  reservationUnits: { select: { rateAmount: true, vatRate: true, serviceRate: true, tourismRate: true, subtotal: true, effectiveCheckIn: true } },
 } satisfies Prisma.ReservationSelect;
 
 type CommissionRow = {
-  totalAmount: unknown; discountAmount: unknown; taxAmount: unknown;
-  vatInclusive: boolean; grandTotal: unknown;
+  totalAmount: unknown; discountAmount: unknown; taxAmount: unknown; serviceCharge: unknown; tourismFee: unknown;
+  vatInclusive: boolean; vatOnFees: boolean; grandTotal: unknown;
   channelCommissionRate: unknown; brokerId: string | null;
   brokerCommissionType: CommissionType; brokerCommissionValue: unknown;
   returns: { returnAmount: unknown }[];
@@ -106,9 +106,9 @@ type CommissionRow = {
   invoices: {
     status: string; issueDate: Date; monthNumber: number | null; totalAmount: unknown; creditedAmount: unknown;
     discountAmount: unknown; vatInclusive: boolean;
-    lineItems: { category: string; lineTotal: unknown; vatAmount: unknown }[];
+    lineItems: { category: string; lineTotal: unknown; vatAmount: unknown; serviceAmount: unknown; tourismAmount: unknown }[];
   }[];
-  reservationUnits: { rateAmount: unknown; vatRate: unknown; effectiveCheckIn: Date | null }[];
+  reservationUnits: { rateAmount: unknown; vatRate: unknown; serviceRate: unknown; tourismRate: unknown; effectiveCheckIn: Date | null }[];
 };
 
 const sumBaisa = (xs: number[]) => xs.reduce((s, x) => s + Math.round(x * 1000), 0);
@@ -125,7 +125,7 @@ function duesOf(r: CommissionRow, basis: number) {
   // As invoiced once there is an invoice; until then, from the booked rate.
   const first = invoices.find((i) => i.monthNumber === 1);
   const booked = () => sumBaisa(r.reservationUnits.filter((u) => !u.effectiveCheckIn).map((u) => netRent({
-    rent: Number(u.rateAmount), vatRate: Number(u.vatRate), vatInclusive: r.vatInclusive,
+    rent: Number(u.rateAmount), ...ratesOf(u), vatInclusive: r.vatInclusive, vatOnFees: r.vatOnFees,
     subtotal: Number(r.totalAmount), discount: Number(r.discountAmount),
   }))) / 1000;
   return brokerDues({
@@ -152,7 +152,7 @@ export function reservationCommission(r: CommissionRow) {
   const { basis, channel } = computeCommission({
     subtotal: Number(r.totalAmount),
     discount: Number(r.discountAmount),
-    tax: Number(r.taxAmount),
+    tax: sumTaxes(r),
     vatInclusive: r.vatInclusive,
     grandTotal: Number(r.grandTotal),
     returned: sumBaisa(r.returns.map((x) => Number(x.returnAmount))) / 1000,

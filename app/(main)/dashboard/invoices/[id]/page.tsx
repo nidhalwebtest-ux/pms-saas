@@ -16,6 +16,7 @@ import {
 import { getTranslations, getLocale } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { taxRows } from "@/lib/vat";
 import InvoiceActions from "./InvoiceActions";
 import {
   Alert,
@@ -175,7 +176,6 @@ export default async function InvoiceDetailPage({
   const balanceDue  = Number(invoice.balanceDue);
   const subtotal    = Number(invoice.subtotal);
   const discount    = Number(invoice.discountAmount);
-  const tax         = Number(invoice.taxAmount);
 
   const typeLabelKey: Record<string, string> = {
     SHORT_TERM: "shortTerm",
@@ -377,12 +377,12 @@ export default async function InvoiceDetailPage({
                     <dd className="ltr-numbers">−{discount.toFixed(3)} OMR</dd>
                   </div>
                 )}
-                {tax > 0 && (
-                  <div className="flex justify-between text-gray-600">
-                    <dt>{tVat(invoice.vatInclusive ? "included" : "added")}</dt>
-                    <dd className="ltr-numbers">{tax.toFixed(3)} OMR</dd>
+                {taxRows(invoice).map((x) => (
+                  <div key={x.label} className="flex justify-between text-gray-600">
+                    <dt>{tVat(x.label)}</dt>
+                    <dd className="ltr-numbers">{x.amount.toFixed(3)} OMR</dd>
                   </div>
-                )}
+                ))}
                 <div className="flex justify-between text-gray-900 font-bold text-base pt-1.5 border-t border-gray-200">
                   <dt>{tDet("grandTotal")}</dt>
                   <dd className="ltr-numbers">{totalAmount.toFixed(3)} OMR</dd>

@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import ExtendStayModal from "@/components/reservations/ExtendStayModal";
 import MoveUnitModal from "@/components/reservations/MoveUnitModal";
+import { taxRows } from "@/lib/vat";
 import CommissionCard, { type CommissionInfo } from "@/components/reservations/CommissionCard";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -148,6 +149,8 @@ type ReservationData = {
   totalAmount: string;
   discountAmount: string;
   taxAmount: string;
+  serviceCharge: string;
+  tourismFee: string;
   vatInclusive: boolean;
   commission: CommissionInfo;
   grandTotal: string;
@@ -2419,12 +2422,12 @@ export default function ReservationDetail({ id, allowEarlyCheckIn = false, overp
                       ))}
                     </div>
                   )}
-                  {Number(res.taxAmount) > 0 && (
-                    <div className="flex justify-between text-sm text-gray-700">
-                      <span>{tVat(res.vatInclusive ? "included" : "added")}</span>
-                      <span className="ltr-numbers">{Number(res.taxAmount).toFixed(3)} OMR</span>
+                  {taxRows(res).map((x) => (
+                    <div key={x.label} className="flex justify-between text-sm text-gray-700">
+                      <span>{tVat(x.label)}</span>
+                      <span className="ltr-numbers">{x.amount.toFixed(3)} OMR</span>
                     </div>
-                  )}
+                  ))}
                   <div className="flex justify-between font-bold text-gray-900 pt-2 border-t border-gray-200">
                     <span>{tPricing("grandTotal")}</span>
                     <span className="ltr-numbers">{displayGrandTotal.toFixed(3)} OMR</span>
@@ -2465,12 +2468,12 @@ export default function ReservationDetail({ id, allowEarlyCheckIn = false, overp
                     <span className="text-green-600 ltr-numbers">-{Number(res.discountAmount).toFixed(3)}</span>
                   </div>
                 )}
-                {Number(res.taxAmount) > 0 && (
-                  <div className="flex justify-between text-sm text-gray-500">
-                    <span>{tVat(res.vatInclusive ? "included" : "added")}</span>
-                    <span className="ltr-numbers">{Number(res.taxAmount).toFixed(3)} OMR</span>
+                {taxRows(res).map((x) => (
+                  <div key={x.label} className="flex justify-between text-sm text-gray-500">
+                    <span>{tVat(x.label)}</span>
+                    <span className="ltr-numbers">{x.amount.toFixed(3)} OMR</span>
                   </div>
-                )}
+                ))}
                 <div className="flex justify-between font-semibold text-gray-900 pt-2 border-t border-gray-200">
                   <span>{tFinancial("grandTotal")}</span>
                   <span className="ltr-numbers">{displayGrandTotal.toFixed(3)} OMR</span>

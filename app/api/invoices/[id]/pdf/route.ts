@@ -4,6 +4,7 @@ import { ar as arLocale, enGB as enLocale } from "date-fns/locale";
 import { getTranslations, getLocale } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { sumTaxes } from "@/lib/vat";
 import { verifyShareFromRequest } from "@/lib/share-token";
 import { htmlToPdf } from "@/lib/pdf/render";
 import { getPdfBranding, footerLine } from "@/lib/pdf/branding";
@@ -99,7 +100,13 @@ export async function GET(
   const subtotal    = Number(invoice.subtotal);
   const discount    = Number(invoice.discountAmount);
   const tax         = Number(invoice.taxAmount);
-  const vatRates    = [...new Set(invoice.lineItems.filter((li) => Number(li.vatAmount) > 0).map((li) => Number(li.vatRate)))].join(" / ");
+  const service     = Number(invoice.serviceCharge);
+  const tourism     = Number(invoice.tourismFee);
+  const lines       = invoice.lineItems;
+  const rateList    = (pick: (li: (typeof lines)[number]) => [amount: unknown, rate: unknown]) =>
+    [...new Set(lines.map(pick).filter(([amount]) => Number(amount) > 0).map(([, rate]) => Number(rate)))].join(" / ");
+  const omr         = (n: number) => `${n.toFixed(3)} OMR`;
+  const beforeFees  = omr(totalAmount - sumTaxes(invoice));
 
   const isPaid = invoice.status === "PAID" || balanceDue <= 0;
   const isOverdue =
@@ -199,9 +206,12 @@ export async function GET(
     rows: [
       { label: tPrint("subtotal"), value: `${subtotal.toFixed(3)} OMR`, ltrNumbers: true },
       ...(discount > 0 ? [{ label: tPrint("discount"), value: `−${discount.toFixed(3)} OMR`, tone: "positive" as const, ltrNumbers: true }] : []),
+      ...(service + tourism > 0 && beforeFees !== omr(subtotal) ? [{ label: tVat("beforeFees"), value: beforeFees, ltrNumbers: true }] : []),
+      ...(service > 0 ? [{ label: tVat("serviceRate", { rate: rateList((li) => [li.serviceAmount, li.serviceRate]) }), value: omr(service), ltrNumbers: true }] : []),
+      ...(tourism > 0 ? [{ label: tVat("tourismRate", { rate: rateList((li) => [li.tourismAmount, li.tourismRate]) }), value: omr(tourism), ltrNumbers: true }] : []),
       ...(tax > 0 ? [
-        { label: tVat("net"), value: `${(totalAmount - tax).toFixed(3)} OMR`, ltrNumbers: true },
-        { label: tVat("addedRate", { rate: vatRates }), value: `${tax.toFixed(3)} OMR`, ltrNumbers: true },
+        { label: tVat("net"), value: omr(totalAmount - tax), ltrNumbers: true },
+        { label: tVat("addedRate", { rate: rateList((li) => [li.vatAmount, li.vatRate]) }), value: omr(tax), ltrNumbers: true },
       ] : []),
       { label: tPrint("total"), value: `${totalAmount.toFixed(3)} OMR`, tone: "grand", ltrNumbers: true },
       ...(amountPaid > 0 ? [{ label: tPrint("totalPaid"), value: `−${amountPaid.toFixed(3)} OMR`, tone: "positive" as const, ltrNumbers: true }] : []),

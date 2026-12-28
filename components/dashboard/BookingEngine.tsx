@@ -42,6 +42,7 @@ import {
   roundOMR,
   sumSubtotals,
 } from "@/lib/reservation-engine";
+import { NO_RATES, taxRows, type LineRates, type PriceTerms } from "@/lib/vat";
 import { longStayDiscount, type LongStayTier } from "@/lib/stay-rules";
 import TenantForm from "@/components/dashboard/TenantForm";
 import { BOOKING_SOURCES } from "@/lib/commission";
@@ -104,8 +105,8 @@ interface UnitOption {
   breakdown:  PriceSegment[];
   /** Minimum stay for these dates (Pricing → Stay rules) — a warning here. */
   minNights?: number;
-  /** VAT percent for this unit and stay type (0 = none). */
-  vatRate?: number;
+  /** VAT and fee percents for this unit and stay type (0 = none). */
+  rates?: LineRates;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -290,7 +291,7 @@ export default function BookingEngine({
   // user edits it; editing an existing reservation never auto-changes it.
   const [discountTouched, setDiscountTouched] = useState(editMode);
   const [longStayTiers, setLongStayTiers] = useState<LongStayTier[]>([]);
-  const [vatInclusive, setVatInclusive] = useState(true);
+  const [vatTerms, setVatTerms] = useState<PriceTerms>({ vatInclusive: true, vatOnFees: true });
   const tVat = useTranslations("vatLabels");
   const [source,    setSource]    = useState(defaultSource ?? "walk_in");
   const [notes,     setNotes]     = useState(defaultNotes ?? "");
@@ -381,9 +382,9 @@ export default function BookingEngine({
   const grandTotal = useMemo(() => {
     const disc = parseFloat(discount) || 0;
     return calculateGrandTotal(selectedUnitObjects.map((u) => u.subtotal), disc, {
-      rates: selectedUnitObjects.map((u) => u.unit.vatRate ?? 0), inclusive: vatInclusive,
+      rates: selectedUnitObjects.map((u) => u.unit.rates ?? NO_RATES), terms: vatTerms,
     });
-  }, [selectedUnitObjects, discount, vatInclusive]);
+  }, [selectedUnitObjects, discount, vatTerms]);
 
   const availableUnitTypes = useMemo(() => {
     const types = [...new Set(units.map((u) => u.unitType))];
@@ -486,7 +487,7 @@ export default function BookingEngine({
       const fetched: UnitOption[] = data.units ?? [];
       setUnits(fetched);
       setLongStayTiers(Array.isArray(data.longStayTiers) ? data.longStayTiers : []);
-      setVatInclusive(data.vatInclusive !== false);
+      if (data.vatTerms) setVatTerms(data.vatTerms);
       setUnitTypeFilter("ALL");
       if (preservePrefill) {
         editPrefillConsumed.current = true;
@@ -1261,12 +1262,12 @@ export default function BookingEngine({
                   <span className="ltr-numbers">− {fmtOMR(grandTotal.discountAmount)} {t("omr")}</span>
                 </div>
               )}
-              {grandTotal.taxAmount > 0 && (
-                <div className="flex justify-between text-gray-600">
-                  <span>{tVat(vatInclusive ? "included" : "added")}</span>
-                  <span className="ltr-numbers">{fmtOMR(grandTotal.taxAmount)} {t("omr")}</span>
+              {taxRows({ ...grandTotal, vatInclusive: vatTerms.vatInclusive }).map((x) => (
+                <div key={x.label} className="flex justify-between text-gray-600">
+                  <span>{tVat(x.label)}</span>
+                  <span className="ltr-numbers">{fmtOMR(x.amount)} {t("omr")}</span>
                 </div>
-              )}
+              ))}
               <div className="flex justify-between font-bold text-gray-900 text-base pt-2 border-t border-blue-200">
                 <span>{tStep4("grandTotal")}</span>
                 <span className="ltr-numbers">{fmtOMR(grandTotal.grandTotal)} {t("omr")}</span>
@@ -1324,9 +1325,9 @@ export default function BookingEngine({
             <CurrencyDollarIcon className="h-5 w-5 text-blue-500 flex-shrink-0" />
             <div className="flex-1">
               <div className="font-bold text-gray-900 text-lg ltr-numbers">{fmtOMR(grandTotal.grandTotal)} {t("omr")}</div>
-              {grandTotal.taxAmount > 0 && (
-                <div className="text-xs text-gray-500">{tVat("included")}: <span className="ltr-numbers">{fmtOMR(grandTotal.taxAmount)} {t("omr")}</span></div>
-              )}
+              {taxRows({ ...grandTotal, vatInclusive: true }).map((x) => (
+                <div key={x.label} className="text-xs text-gray-500">{tVat(x.label)}: <span className="ltr-numbers">{fmtOMR(x.amount)} {t("omr")}</span></div>
+              ))}
               {grandTotal.discountAmount > 0 && (
                 <div className="text-xs text-gray-500">{tStep5("afterDiscount", { amount: fmtOMR(grandTotal.discountAmount) })}</div>
               )}

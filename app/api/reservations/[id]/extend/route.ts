@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
 import { getUnitPriceForRange } from "@/lib/pricing";
 import { roundOMR, calculateNights, countCalendarMonths } from "@/lib/reservation-engine";
-import { computeVat } from "@/lib/vat";
+import { computeVat, ratesOf, taxTotals, type LineRates } from "@/lib/vat";
 import { nextInvoiceNumber } from "@/lib/invoice-engine";
 
 interface ExtendBody {
@@ -77,7 +77,7 @@ export async function POST(
     unitPrice:          number;
     unitName:           string;
     isMonthly:          boolean;
-    vatRate:            number;
+    rates:              LineRates;
   }>();
 
   for (const ru of r.reservationUnits) {
@@ -159,17 +159,17 @@ export async function POST(
 
     extendedUnitPricings.set(ru.unitId, {
       additionalNights, additionalSubtotal, quantity, unitPrice,
-      unitName: ru.unit.name, isMonthly, vatRate: Number(ru.vatRate),
+      unitName: ru.unit.name, isMonthly, rates: ratesOf(ru),
     });
   }
 
   let newGrandTotal = 0;
   let additionalCharges = 0;
 
-  // VAT on the extension, at the rates snapshotted on the booking.
+  // VAT and fees on the extension, at the rates snapshotted on the booking.
   const extUnits = [...extendedUnitPricings.values()];
   const extVat = computeVat(
-    extUnits.map((e) => ({ amount: e.additionalSubtotal, vatRate: e.vatRate })), 0, r.vatInclusive,
+    extUnits.map((e) => ({ amount: e.additionalSubtotal, ...e.rates })), 0, r,
   );
   additionalCharges = extVat.totalAmount;
 
@@ -204,11 +204,11 @@ export async function POST(
       // one the guest has since moved out of.
       const allUnits = await tx.reservationUnit.findMany({
         where:  { reservationId: id },
-        select: { subtotal: true, vatRate: true },
+        select: { subtotal: true, vatRate: true, serviceRate: true, tourismRate: true },
       });
       const resVat = computeVat(
-        allUnits.map((ru) => ({ amount: Number(ru.subtotal), vatRate: Number(ru.vatRate) })),
-        Number(r.discountAmount), r.vatInclusive,
+        allUnits.map((ru) => ({ amount: Number(ru.subtotal), ...ratesOf(ru) })),
+        Number(r.discountAmount), r,
       );
       const newTotalAmount  = roundOMR(allUnits.reduce((s, ru) => s + Number(ru.subtotal), 0));
       const newGrand        = resVat.totalAmount;
@@ -245,7 +245,7 @@ export async function POST(
         where: { id },
         data: {
           endDate: newCheckOut, totalAmount: newTotalAmount,
-          taxAmount: resVat.taxAmount, grandTotal: newGrand, amountPaid: newAmountPaid, totalNights,
+          ...taxTotals(resVat), grandTotal: newGrand, amountPaid: newAmountPaid, totalNights,
         },
       });
 
@@ -274,8 +274,8 @@ export async function POST(
             quantity: ext.quantity,
             unitPrice: ext.unitPrice,
             lineTotal: ext.additionalSubtotal,
-            vatRate: ext.vatRate,
-            vatAmount: extVat.lineVat[extUnits.indexOf(ext)],
+            ...ext.rates,
+            ...extVat.lines[extUnits.indexOf(ext)],
             rateType: ext.isMonthly ? "MONTHLY" : "DAILY",
             sortOrder: sortOrder++,
           });
@@ -299,8 +299,9 @@ export async function POST(
             invoiceType:    "ADDITIONAL",
             subtotal:       extSubtotal,
             discountAmount: 0,
-            taxAmount:      extVat.taxAmount,
+            ...taxTotals(extVat),
             vatInclusive:   r.vatInclusive,
+            vatOnFees:      r.vatOnFees,
             totalAmount:    extTotal,
             amountPaid:     allocate,
             balanceDue:     roundOMR(extTotal - allocate),

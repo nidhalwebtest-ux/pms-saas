@@ -194,11 +194,11 @@ export async function GET(req: NextRequest) {
         subtotal,
         breakdown,
         minNights,
-        vatRate:     vat.rateOf(unit.id),
+        rates:       vat.ratesOf(unit.id),
       };
     }),
   );
 
   const { longStayTiers } = await getOrgStayRules(orgId);
-  return NextResponse.json({ units: results, nights, startDate: startStr, endDate: endStr, longStayTiers, vatInclusive: vat.inclusive });
+  return NextResponse.json({ units: results, nights, startDate: startStr, endDate: endStr, longStayTiers, vatTerms: vat.terms });
 }

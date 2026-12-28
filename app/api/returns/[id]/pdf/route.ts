@@ -4,6 +4,7 @@ import { ar as arLocale, enGB as enLocale } from "date-fns/locale";
 import { getTranslations, getLocale } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { taxRows, taxTotals } from "@/lib/vat";
 import { verifyShareFromRequest } from "@/lib/share-token";
 import { returnStatusKey } from "@/components/ui";
 import { htmlToPdf } from "@/lib/pdf/render";
@@ -150,7 +151,7 @@ export async function GET(
   const totalsBox = renderTotalsBox({
     rows: [
       { label: tDet("returnTotal"), value: `${returnAmount.toFixed(3)} OMR`, tone: "grand", ltrNumbers: true },
-      ...(Number(ret.taxAmount) > 0 ? [{ label: tVat("included"), value: `${Number(ret.taxAmount).toFixed(3)} OMR`, ltrNumbers: true }] : []),
+      ...taxRows({ ...taxTotals(ret), vatInclusive: true }).map((x) => ({ label: tVat(x.label), value: `${x.amount.toFixed(3)} OMR`, ltrNumbers: true })),
       ret.refundRequired
         ? { label: ret.refundStatus === "COMPLETED" ? tDet("refunded") : tDet("refundDue"), value: `${refundAmount.toFixed(3)} OMR`, tone: ret.refundStatus === "COMPLETED" ? "positive" as const : "warning" as const, ltrNumbers: true }
         : { label: tDet("refund"), value: tDet("noRefund"), tone: "muted" as const },

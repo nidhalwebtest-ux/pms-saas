@@ -6,7 +6,14 @@
     "addedRate": "VAT {rate}%",
     "net": "Total excluding VAT",
     "number": "VAT No.",
-    "taxInvoice": "TAX INVOICE"
+    "taxInvoice": "TAX INVOICE",
+    "serviceIncluded": "Includes service charge",
+    "serviceAdded": "Service charge",
+    "serviceRate": "Service charge {rate}%",
+    "tourismIncluded": "Includes tourism fee",
+    "tourismAdded": "Tourism fee",
+    "tourismRate": "Tourism fee {rate}%",
+    "beforeFees": "Price before fees and VAT"
   },
   "search": {
     "open": "Search",
@@ -478,6 +485,7 @@
     "reservationSettings": "Reservation Settings",
     "paymentSettings": "Payment Settings",
     "vatSettings": "VAT Settings",
+    "tourismFeeSettings": "Tourism Fees",
     "commissionSettings": "Commission Settings",
     "brokers": "Brokers",
     "bankAccounts": "Bank Accounts",
@@ -2851,6 +2859,7 @@
       "cancellation-analysis": "Cancellation Analysis",
       "target-vs-actual": "Target vs Actual",
       "vat-summary": "VAT Summary",
+      "tourism-fees": "Tourism Fee & Service Charge",
       "revenue-by-month": "Revenue by Month",
       "annual-summary": "Annual Summary"
     },
@@ -3430,6 +3439,24 @@
       "colNet": "After commission",
       "empty": "No commission in this period.",
       "footer": "Live data · counted when it is owed: at check-out, or earlier for brokers on monthly stays. Before VAT, after discounts and returns. A booking with a channel and a broker appears in both tables."
+    },
+    "tourismFees": {
+      "subtitle": "Tourism fee and service charge billed to guests · ",
+      "omr": "OMR",
+      "tourismFee": "Tourism fee",
+      "toMinistry": "to pay to the Ministry",
+      "serviceCharge": "Service charge",
+      "toStaff": "to pay out to staff",
+      "sales": "Sales before fees and VAT",
+      "invoicesCount": "{count} invoices",
+      "tableTitle": "Monthly register",
+      "tableMeta": "{count} months",
+      "colPeriod": "Month",
+      "colInvoices": "Invoices",
+      "grandTotal": "Total",
+      "empty": "No fees billed in this period.",
+      "footer": "Live data · issued invoices by issue date · fees on returns deducted",
+      "source": "Source: PMS"
     },
     "vat": {
       "subtitle": "Output VAT on sales · ",
@@ -4699,6 +4726,48 @@
         "generic": "Could not save. Try again."
       }
     },
+    "tourismFees": {
+      "title": "Tourism Fee & Service Charge",
+      "subtitle": "Fees licensed tourist accommodation adds to the guest's bill.",
+      "save": "Save changes",
+      "revert": "Discard changes",
+      "savedToast": "Tourism fee settings saved.",
+      "tourism": {
+        "label": "Charge the tourism fee",
+        "hint": "Paid to the Ministry of Heritage and Tourism every quarter. Not your revenue."
+      },
+      "service": {
+        "label": "Charge the service charge",
+        "hint": "Paid out to your staff. Not your revenue."
+      },
+      "rateLabel": "Rate (%)",
+      "newBookingsOnly": "Fees apply to bookings created or edited after you save. Existing bookings and invoices keep their amounts.",
+      "vatOnFeesLabel": "Charge VAT on these fees",
+      "vatOnFeesHint": "Ask your accountant before you turn this off.",
+      "modeLabel": "How your unit prices work",
+      "modeShared": "Also applies to VAT.",
+      "mode": {
+        "included": {
+          "title": "Prices include fees and VAT",
+          "desc": "The guest pays the same price. The fees are taken out of it."
+        },
+        "added": {
+          "title": "Add fees and VAT on top",
+          "desc": "With both fees and 5% VAT, a price of 100.000 OMR becomes 117.600 OMR for the guest."
+        }
+      },
+      "buildingsLabel": "Stays that carry the fees",
+      "buildingsHint": "Tick only buildings licensed as tourist accommodation. Ask your accountant if you are not sure.",
+      "colBuilding": "Building",
+      "colDaily": "Daily stays",
+      "colMonthly": "Monthly stays",
+      "noBuildings": "Add a building first.",
+      "errors": {
+        "unauthorized": "You don't have permission to change these settings.",
+        "rateInvalid": "Enter rates above 0 and up to 100, with at most 2 decimals.",
+        "generic": "Couldn't save. Please try again."
+      }
+    },
     "vat": {
       "title": "VAT Settings",
       "subtitle": "Charge VAT on stays and show it on tax invoices.",
@@ -4712,6 +4781,7 @@
       "numberHint": "Printed on every tax invoice.",
       "rateLabel": "VAT rate (%)",
       "modeLabel": "How your unit prices work",
+      "modeShared": "Also applies to the tourism fee and service charge.",
       "mode": {
         "included": {
           "title": "Prices include VAT",

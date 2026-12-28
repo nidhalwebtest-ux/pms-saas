@@ -15,6 +15,7 @@ import {
 import { getTranslations, getLocale } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
+import { taxRows, taxTotals } from "@/lib/vat";
 import { assertView } from "@/lib/access";
 import { getSessionAccessibleProperties } from "@/lib/property-scope";
 import {
@@ -218,12 +219,12 @@ export default async function ReturnDetailPage({
                   <dt>{tDet("returnTotal")}</dt>
                   <dd className="ltr-numbers">{returnAmount.toFixed(3)} OMR</dd>
                 </div>
-                {Number(ret.taxAmount) > 0 && (
-                  <div className="flex justify-between text-gray-600">
-                    <dt>{tVat("included")}</dt>
-                    <dd className="ltr-numbers">{Number(ret.taxAmount).toFixed(3)} OMR</dd>
+                {taxRows({ ...taxTotals(ret), vatInclusive: true }).map((x) => (
+                  <div key={x.label} className="flex justify-between text-gray-600">
+                    <dt>{tVat(x.label)}</dt>
+                    <dd className="ltr-numbers">{x.amount.toFixed(3)} OMR</dd>
                   </div>
-                )}
+                ))}
                 {ret.refundRequired ? (
                   <div className={`flex justify-between font-medium ${ret.refundStatus === "COMPLETED" ? "text-green-700" : "text-amber-700"}`}>
                     <dt>{ret.refundStatus === "COMPLETED" ? tDet("refunded") : tDet("refundDue")}</dt>

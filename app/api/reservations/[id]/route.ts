@@ -6,6 +6,7 @@ import { getActor } from "@/lib/current-user";
 import { Prisma } from "@prisma/client";
 import { getDisplayStatus, type StoredStatus } from "@/lib/reservation-status";
 import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
+import { taxTotals } from "@/lib/vat";
 import { loadUnitVat } from "@/lib/vat-server";
 import { CommissionInputError, reservationCommission, resolveCommissionTerms } from "@/lib/commission-server";
 import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict";
@@ -71,7 +72,7 @@ export async function GET(
           periodStart: true,
           periodEnd: true,
           issueDate: true, discountAmount: true, vatInclusive: true,
-          lineItems: { select: { category: true, lineTotal: true, vatAmount: true } },
+          lineItems: { select: { category: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } },
         },
       },
       activities: {
@@ -221,6 +222,8 @@ export async function GET(
     totalAmount: Number(r.totalAmount).toFixed(3),
     discountAmount: Number(r.discountAmount).toFixed(3),
     taxAmount: Number(r.taxAmount).toFixed(3),
+    serviceCharge: Number(r.serviceCharge).toFixed(3),
+    tourismFee: Number(r.tourismFee).toFixed(3),
     vatInclusive: r.vatInclusive,
     commission: { ...reservationCommission(r), brokerInfo: r.broker },
     grandTotal: grandTotal.toFixed(3),
@@ -434,7 +437,7 @@ export async function PUT(
   const discount     = Math.max(0, Number(discountRaw) || 0);
   const vat          = await loadUnitVat(actor.organizationId!, unitIds, rt);
   const grandResult  = calculateGrandTotal(unitPricings.map((u) => u.subtotal), discount, {
-    rates: unitPricings.map((u) => vat.rateOf(u.unitId)), inclusive: vat.inclusive,
+    rates: unitPricings.map((u) => vat.ratesOf(u.unitId)), terms: vat.terms,
   });
 
   // Callers that don't send commission leave the booking's terms untouched.
@@ -475,9 +478,9 @@ export async function PUT(
             totalPrice:     grandResult.grandTotal,
             totalAmount:    grandResult.totalAmount,
             discountAmount: grandResult.discountAmount,
-            taxAmount:      grandResult.taxAmount,
+            ...taxTotals(grandResult),
             grandTotal:     grandResult.grandTotal,
-            vatInclusive:   vat.inclusive,
+            ...vat.terms,
             tenantId,
             unitId: unitIds.length === 1 ? unitIds[0] : null,
           },
@@ -495,7 +498,7 @@ export async function PUT(
             seasonalPriceName: up.seasonalPriceName,
             nights:            up.nights,
             subtotal:          up.subtotal,
-            vatRate:           vat.rateOf(up.unitId),
+            ...vat.ratesOf(up.unitId),
             pricingSegments:   up.pricingSegments as unknown as Prisma.InputJsonValue,
           })),
         });

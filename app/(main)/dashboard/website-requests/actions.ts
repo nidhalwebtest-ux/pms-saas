@@ -6,6 +6,7 @@ import { createClient } from "@/utils/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/access";
 import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
+import { taxTotals } from "@/lib/vat";
 import { loadUnitVat } from "@/lib/vat-server";
 import { resolveCommissionTerms } from "@/lib/commission-server";
 import { computeUnitPricings } from "@/lib/reservation-pricing";
@@ -86,7 +87,7 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
   const grand = calculateGrandTotal(
     pricings.map((p) => p.subtotal),
     longStayDiscount(accommodation, totalNights, longStayTiers).amount,
-    { rates: pricings.map((p) => vat.rateOf(p.unitId)), inclusive: vat.inclusive },
+    { rates: pricings.map((p) => vat.ratesOf(p.unitId)), terms: vat.terms },
   );
 
   const commission = await resolveCommissionTerms(orgId, "website", "daily");
@@ -107,8 +108,8 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
           totalNights,
           amount: grand.grandTotal, totalPrice: grand.grandTotal,
           totalAmount: grand.totalAmount, discountAmount: grand.discountAmount,
-          taxAmount: grand.taxAmount, grandTotal: grand.grandTotal, amountPaid: 0,
-          vatInclusive: vat.inclusive,
+          ...taxTotals(grand), grandTotal: grand.grandTotal, amountPaid: 0,
+          ...vat.terms,
           tenantId: tenant!.id, unitId: unit.id, createdById: actor.id,
         },
       });
@@ -116,7 +117,7 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
         data: pricings.map((up) => ({
           reservationId: res.id, unitId: up.unitId, rateType: up.rateType,
           rateAmount: up.rateAmount, rateSource: up.rateSource, seasonalPriceName: up.seasonalPriceName,
-          nights: up.nights, subtotal: up.subtotal, vatRate: vat.rateOf(up.unitId),
+          nights: up.nights, subtotal: up.subtotal, ...vat.ratesOf(up.unitId),
           pricingSegments: up.pricingSegments as unknown as Prisma.InputJsonValue,
         })),
       });

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineRevenue } from "@/lib/vat";
 import type { RevReport, RevBuilding, RevTxn } from "./revenue-by-building";
 
 /**
@@ -43,7 +43,7 @@ export async function getRevenueByUnitType(params: {
     select: {
       id: true, invoiceNumber: true, issueDate: true, reservationId: true,
       reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      vatInclusive: true, discountAmount: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true, unitType: true } } } },
+      vatInclusive: true, discountAmount: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true, unit: { select: { name: true, unitType: true } } } },
     },
   });
 
@@ -53,7 +53,7 @@ export async function getRevenueByUnitType(params: {
       id: true, returnNumber: true, createdAt: true, reservationId: true,
       invoice: { select: { propertyId: true } },
       reservation: { select: { vatInclusive: true, reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } },
+      lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } },
     },
   });
 
@@ -108,7 +108,7 @@ export async function getRevenueByUnitType(params: {
       const code = info?.type || OTHER;
       const unitKey = uid ?? OTHER;
       const unitName = info?.name ?? "—";
-      const amt = lineNetOfVat(li, ret.reservation.vatInclusive);
+      const amt = lineRevenue(li, ret.reservation.vatInclusive);
       const t = ensureT(code);
       const u = ensureU(t, unitKey, unitName);
       u.rev = r3(u.rev - amt); t.rev = r3(t.rev - amt);

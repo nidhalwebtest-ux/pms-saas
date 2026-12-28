@@ -28,20 +28,18 @@ import {
   recalcReservationGrandTotal,
   type UnitInfo,
 } from "@/lib/invoice-engine";
-import { computeVat } from "@/lib/vat";
+import { computeVat, NO_RATES, sumTaxes, taxTotals, type LineRates, type LineTaxes, type PriceTerms } from "@/lib/vat";
 import type { Prisma } from "@prisma/client";
 import { RefundStatus, ReturnType, ReservationStatus } from "@prisma/client";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
-export interface ReturnLineItemInput {
+export interface ReturnLineItemInput extends Partial<LineRates>, Partial<LineTaxes> {
   unitId:      string | null;
   description: string;
   quantity:    number;   // nights or months
   unitPrice:   number;   // OMR
-  lineTotal:   number;   // OMR, priced like the invoice (VAT inside only when inclusive)
-  vatRate?:    number;   // percent
-  vatAmount?:  number;   // OMR
+  lineTotal:   number;   // OMR, priced like the invoice (VAT and fees inside only when inclusive)
 }
 
 export interface ReturnPreview {
@@ -50,8 +48,10 @@ export interface ReturnPreview {
   returnDays:        number;
   returnType:        "DAILY" | "MONTHLY";
   lineItems:         ReturnLineItemInput[];
-  returnAmount:      number;   // always includes VAT
+  returnAmount:      number;   // always includes VAT and fees
   taxAmount:         number;   // VAT credited (posted invoices only)
+  serviceCharge:     number;   // same
+  tourismFee:        number;   // same
   affectedInvoices:  AffectedInvoice[];
   refundRequired:    boolean;
   refundAmount:      number;
@@ -174,18 +174,13 @@ function chargedDailyReturnLines(
   }];
 }
 
-/** Stamp VAT on return lines at the rates booked per unit; returns the VAT total. */
-function applyReturnVat(lines: ReturnLineItemInput[], units: UnitInfo[], inclusive: boolean): number {
-  const rates = new Map(units.map((u) => [u.unitId, u.vatRate]));
-  const vat = computeVat(
-    lines.map((l) => ({ amount: l.lineTotal, vatRate: (l.unitId && rates.get(l.unitId)) || 0 })),
-    0, inclusive,
-  );
-  lines.forEach((l, i) => {
-    l.vatRate   = (l.unitId && rates.get(l.unitId)) || 0;
-    l.vatAmount = vat.lineVat[i];
-  });
-  return vat.taxAmount;
+/** Stamp VAT and fees on return lines at the rates booked per unit; returns their totals. */
+function applyReturnVat(lines: ReturnLineItemInput[], units: UnitInfo[], terms: PriceTerms) {
+  const byUnit = new Map(units.map((u) => [u.unitId, u.rates]));
+  const rates = lines.map((l) => (l.unitId && byUnit.get(l.unitId)) || NO_RATES);
+  const vat = computeVat(lines.map((l, i) => ({ amount: l.lineTotal, ...rates[i] })), 0, terms);
+  lines.forEach((l, i) => Object.assign(l, rates[i], vat.lines[i]));
+  return taxTotals(vat);
 }
 
 // ── Calculate daily return preview ────────────────────────────────────────────
@@ -303,9 +298,9 @@ export async function previewDailyReturn(params: {
     }
   }
 
-  // Credit the VAT charged on the returned nights too.
-  const taxAmount = applyReturnVat(lineItems, unitInfos, res.vatInclusive);
-  if (!res.vatInclusive) returnAmount = roundOMR(returnAmount + taxAmount);
+  // Credit the VAT and fees charged on the returned nights too.
+  const taxes = applyReturnVat(lineItems, unitInfos, res);
+  if (!res.vatInclusive) returnAmount = roundOMR(returnAmount + sumTaxes(taxes));
 
   // Find the invoice that covers the returned period (SHORT_TERM invoice for daily)
   const invoice = res.invoices.find((inv) =>
@@ -353,7 +348,7 @@ export async function previewDailyReturn(params: {
     returnType:       "DAILY",
     lineItems,
     returnAmount,
-    taxAmount,
+    ...taxes,
     affectedInvoices,
     refundRequired,
     refundAmount,
@@ -446,7 +441,7 @@ export async function previewMonthlyReturn(params: {
   let returnAmount  = 0;
   let refundAmount  = 0;
   let refundRequired = false;
-  let taxAmount    = 0;
+  const taxes = { taxAmount: 0, serviceCharge: 0, tourismFee: 0 };
 
   for (const period of periodsToReturn) {
     const periodKey = toDay(period.periodStart).toISOString();
@@ -485,9 +480,11 @@ export async function previewMonthlyReturn(params: {
       if (invoice.status === "DRAFT" && settings.draftPolicy === "CANCEL") {
         invoicesToCancel.push(invoice.id);
       } else {
-        // The whole invoice is credited, so its whole VAT is too. Cancelled
-        // drafts never posted VAT, so they have none to reverse.
-        taxAmount = roundOMR(taxAmount + Number(invoice.taxAmount));
+        // The whole invoice is credited, so its whole VAT and fees are too.
+        // Cancelled drafts never posted any, so they have none to reverse.
+        taxes.taxAmount     = roundOMR(taxes.taxAmount + Number(invoice.taxAmount));
+        taxes.serviceCharge = roundOMR(taxes.serviceCharge + Number(invoice.serviceCharge));
+        taxes.tourismFee    = roundOMR(taxes.tourismFee + Number(invoice.tourismFee));
       }
 
       affectedInvoices.push({
@@ -505,8 +502,8 @@ export async function previewMonthlyReturn(params: {
     }
   }
 
-  const lineTax = applyReturnVat(lineItems, unitInfos, res.vatInclusive);
-  if (!res.vatInclusive) returnAmount = roundOMR(returnAmount + lineTax);
+  const lineTaxes = applyReturnVat(lineItems, unitInfos, res);
+  if (!res.vatInclusive) returnAmount = roundOMR(returnAmount + sumTaxes(lineTaxes));
 
   return {
     returnFrom:      newOut,
@@ -515,7 +512,7 @@ export async function previewMonthlyReturn(params: {
     returnType:      "MONTHLY",
     lineItems,
     returnAmount,
-    taxAmount,
+    ...taxes,
     affectedInvoices,
     refundRequired,
     refundAmount,
@@ -947,7 +944,7 @@ async function _createReturnRecord(
       returnDays:     preview.returnDays,
       returnType:     preview.returnType as ReturnType,
       returnAmount:   preview.returnAmount,
-      taxAmount:      preview.taxAmount,
+      ...taxTotals(preview),
       refundRequired: preview.refundRequired,
       refundAmount:   preview.refundAmount,
       refundStatus:   preview.refundRequired
@@ -967,6 +964,10 @@ async function _createReturnRecord(
           lineTotal:      li.lineTotal,
           vatRate:        li.vatRate ?? 0,
           vatAmount:      li.vatAmount ?? 0,
+          serviceRate:    li.serviceRate ?? 0,
+          serviceAmount:  li.serviceAmount ?? 0,
+          tourismRate:    li.tourismRate ?? 0,
+          tourismAmount:  li.tourismAmount ?? 0,
         })),
       },
     },

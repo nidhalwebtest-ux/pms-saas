@@ -12,7 +12,7 @@ import SearchBar from "../../_components/SearchBar";
 type Segment = { startDate: string; endDate: string; nights: number; subtotal: number; priceName: string | null };
 type Quote = {
   available: boolean; tooShort: boolean; minNights: number; nights: number;
-  discount: number | null; discountPercent: number | null; tax?: number | null; taxAdded?: boolean; total: number | null; segments: Segment[];
+  discount: number | null; discountPercent: number | null; tax?: number | null; serviceCharge?: number | null; tourismFee?: number | null; taxAdded?: boolean; total: number | null; segments: Segment[];
 };
 
 /**
@@ -94,12 +94,12 @@ function QuoteInner({ unitId, buildingId, basePrice }: { unitId: string; buildin
                     <span>−{formatMoney(quote.discount, currency, lang)}</span>
                   </li>
                 )}
-                {quote.taxAdded && !!quote.tax && (
-                  <li className="flex justify-between text-slate-600">
-                    <span>{dict.search.vat}</span>
-                    <span>{formatMoney(quote.tax, currency, lang)}</span>
+                {quote.taxAdded && ([["serviceCharge", quote.serviceCharge], ["tourismFee", quote.tourismFee], ["vat", quote.tax]] as const).map(([key, amount]) => !!amount && (
+                  <li key={key} className="flex justify-between text-slate-600">
+                    <span>{dict.search[key]}</span>
+                    <span>{formatMoney(amount, currency, lang)}</span>
                   </li>
-                )}
+                ))}
               </ul>
               <div className="mt-3 flex items-center justify-between">
                 <span className="text-sm text-slate-500">{fill(dict.search.forNights, { n: quote.nights })}</span>

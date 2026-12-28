@@ -5,7 +5,7 @@
  * are calculated from the booking as it stands now, so moving, extending or
  * returning a stay can't leave a stale commission behind.
  *
- *   basis = accommodation − discount − returned nights, excluding VAT
+ *   basis = accommodation − discount − returned nights, excluding VAT and fees
  *
  * Extra charges (cleaning, damage…) carry no commission. Channel commission is
  * payable once the guest checks out. A broker on a monthly stay can instead be
@@ -14,6 +14,8 @@
  *
  * Money is integer baisa and percents are basis points; no floating point.
  */
+
+import { computeVat, sumTaxes, type LineRates, type PriceTerms } from "./vat";
 
 /** Booking sources offered on the booking form and in commission settings. */
 export const BOOKING_SOURCES = [
@@ -50,11 +52,12 @@ export interface CommissionBooking {
   /** Accommodation before discount, as priced. */
   subtotal: number;
   discount: number;
+  /** VAT, service charge and tourism fee together. */
   tax: number;
   vatInclusive: boolean;
   /** The booking's final total; lower than the parts after an early check-out reduction. */
   grandTotal: number;
-  /** Active returns, VAT included. */
+  /** Active returns, VAT and fees included. */
   returned: number;
 }
 
@@ -74,7 +77,7 @@ export function commissionBasis(b: CommissionBooking): number {
   const gross = b.vatInclusive ? net : net + tax;
   if (gross <= 0) return 0;
   const final = Math.max(0, Math.min(gross - toBaisa(b.returned), toBaisa(b.grandTotal)));
-  // Returns and reductions carry VAT in the same proportion as the booking.
+  // Returns and reductions carry VAT and fees in the same proportion as the booking.
   return toOMR(mulDiv(final, Math.max(0, gross - tax), gross));
 }
 
@@ -135,13 +138,13 @@ export function brokerDues(s: BrokerSchedule): CommissionDue[] {
   }];
 }
 
-/** Rent net of VAT and of its share of the stay's discount. */
-export function netRent(p: { rent: number; vatRate: number; vatInclusive: boolean; subtotal: number; discount: number }): number {
+/** Rent net of VAT, fees and its share of the stay's discount. */
+export function netRent(p: { rent: number; subtotal: number; discount: number } & LineRates & PriceTerms): number {
   const gross = toBaisa(p.rent), subtotal = toBaisa(p.subtotal);
   if (gross <= 0 || subtotal <= 0) return 0;
   const afterDiscount = mulDiv(gross, Math.max(0, subtotal - toBaisa(p.discount)), subtotal);
-  const bps = Math.round(p.vatRate * 100);
-  return toOMR(p.vatInclusive ? mulDiv(afterDiscount, 10_000, 10_000 + bps) : afterDiscount);
+  if (!p.vatInclusive) return toOMR(afterDiscount);
+  return toOMR(afterDiscount - toBaisa(sumTaxes(computeVat([{ ...p, amount: toOMR(afterDiscount) }], 0, p))));
 }
 
 /** Part of an invoice's rent left after return credits (credit is VAT included, like the total). */

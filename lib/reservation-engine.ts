@@ -7,7 +7,7 @@
  */
 
 import type { DayBreakdown } from "@/lib/pricing";
-import { computeVat } from "@/lib/vat";
+import { computeVat, NO_RATES, type LineRates, type PriceTerms } from "@/lib/vat";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -40,7 +40,9 @@ export interface GrandTotalResult {
   totalAmount:    number;   // sum of unit subtotals before discount
   discountAmount: number;
   taxAmount:      number;   // VAT (contained in the total when inclusive)
-  grandTotal:     number;   // totalAmount - discount (+ tax when VAT is added on top)
+  serviceCharge:  number;   // same
+  tourismFee:     number;   // same
+  grandTotal:     number;   // totalAmount - discount (+ VAT and fees when added on top)
 }
 
 // ── OMR rounding ──────────────────────────────────────────────────────────────
@@ -308,21 +310,21 @@ export function sumSubtotals(subtotals: number[]): number {
 
 /**
  * Calculate the booking grand total from an array of unit subtotals and a discount.
- * `vat.rates` is the VAT percent per unit, same order as unitSubtotals.
+ * `vat.rates` are the VAT and fee percents per unit, same order as unitSubtotals.
  */
 export function calculateGrandTotal(
   unitSubtotals:  number[],
   discountAmount: number = 0,
-  vat?:           { rates: number[]; inclusive: boolean },
+  vat?:           { rates: LineRates[]; terms: PriceTerms },
 ): GrandTotalResult {
   const r = computeVat(
-    unitSubtotals.map((amount, i) => ({ amount, vatRate: vat?.rates[i] ?? 0 })),
+    unitSubtotals.map((amount, i) => ({ amount, ...(vat?.rates[i] ?? NO_RATES) })),
     discountAmount,
-    vat?.inclusive ?? true,
+    vat?.terms ?? { vatInclusive: true, vatOnFees: true },
   );
   return {
     totalAmount: r.subtotal, discountAmount: r.discountAmount,
-    taxAmount: r.taxAmount, grandTotal: r.totalAmount,
+    taxAmount: r.taxAmount, serviceCharge: r.serviceCharge, tourismFee: r.tourismFee, grandTotal: r.totalAmount,
   };
 }
 

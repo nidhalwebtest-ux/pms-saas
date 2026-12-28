@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineRevenue } from "@/lib/vat";
 
 /**
  * Revenue by Building report aggregation.
@@ -63,7 +63,7 @@ export async function getRevenueByBuilding(params: {
       id: true, invoiceNumber: true, issueDate: true, propertyId: true, reservationId: true,
       property: { select: { name: true } },
       reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      vatInclusive: true, discountAmount: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true } } } },
+      vatInclusive: true, discountAmount: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true, unit: { select: { name: true } } } },
     },
   });
 
@@ -73,7 +73,7 @@ export async function getRevenueByBuilding(params: {
       id: true, returnNumber: true, createdAt: true, reservationId: true,
       invoice: { select: { propertyId: true } },
       reservation: { select: { vatInclusive: true, reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } },
+      lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } },
     },
   });
 
@@ -119,7 +119,7 @@ export async function getRevenueByBuilding(params: {
       const pid = info?.propertyId ?? ret.invoice?.propertyId;
       if (!pid) continue;
       if (propertyId && pid !== propertyId) continue;
-      const amt = lineNetOfVat(li, ret.reservation.vatInclusive);
+      const amt = lineRevenue(li, ret.reservation.vatInclusive);
       const b = ensureB(pid, info?.propertyName ?? "—");
       const u = ensureU(b, uid ?? "—", info?.name ?? "—");
       u.rev = r3(u.rev - amt); b.rev = r3(b.rev - amt);

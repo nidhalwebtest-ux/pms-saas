@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineRevenue } from "@/lib/vat";
 import { requireOrgUser } from "@/lib/tenant";
 import { can, type Role } from "@/lib/permissions";
 
@@ -97,11 +97,11 @@ export async function getTargetVsActual(input: {
   const [invoices, returns] = await Promise.all([
     prisma.invoice.findMany({
       where: { organizationId: orgId, status: { notIn: ["DRAFT", "CANCELLED", "VOID"] }, issueDate: { gte: start, lt: end } },
-      select: { propertyId: true, vatInclusive: true, discountAmount: true, reservation: { select: { createdById: true } }, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } } },
+      select: { propertyId: true, vatInclusive: true, discountAmount: true, reservation: { select: { createdById: true } }, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } } },
     }),
     prisma.return.findMany({
       where: { organizationId: orgId, status: "active", createdAt: { gte: start, lt: end } },
-      select: { reservation: { select: { createdById: true, vatInclusive: true } }, invoice: { select: { propertyId: true } }, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } } },
+      select: { reservation: { select: { createdById: true, vatInclusive: true } }, invoice: { select: { propertyId: true } }, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } } },
     }),
   ]);
 
@@ -118,10 +118,10 @@ export async function getTargetVsActual(input: {
     else inv.lineItems.forEach((li, i) => add(li.unitId, amounts[i]));
   }
   for (const ret of returns) {
-    const sum = ret.lineItems.reduce((s, li) => s + lineNetOfVat(li, ret.reservation.vatInclusive), 0);
+    const sum = ret.lineItems.reduce((s, li) => s + lineRevenue(li, ret.reservation.vatInclusive), 0);
     if (scope === "RECEPTIONIST") add(ret.reservation?.createdById, -sum);
     else if (scope === "BUILDING") add(ret.invoice?.propertyId, -sum);
-    else for (const li of ret.lineItems) add(li.unitId, -lineNetOfVat(li, ret.reservation.vatInclusive));
+    else for (const li of ret.lineItems) add(li.unitId, -lineRevenue(li, ret.reservation.vatInclusive));
   }
 
   // Names for every refId that has a target or actual

@@ -4,7 +4,7 @@ import { getUnitPriceForRange } from "@/lib/pricing";
 import { loadUnitPrices } from "@/lib/unit-prices";
 import { buildBillingCyclePeriods, nextInvoiceNumber, toDay } from "@/lib/invoice-engine";
 import { recalcInvoiceTotals } from "@/lib/vat-server";
-import { computeVat } from "@/lib/vat";
+import { computeVat, taxTotals, type LineRates } from "@/lib/vat";
 import { cycleRentFrom, flatSegments, splitDailyAtMove, sumSegments, type MoveSegment } from "@/lib/unit-move";
 
 const iso = (d: Date) => toDay(d).toISOString().slice(0, 10);
@@ -86,11 +86,11 @@ export async function loadMovePricing(
  */
 export async function billUnitMove(tx: Prisma.TransactionClient, p: {
   organizationId: string; userId: string;
-  reservation: { id: string; tenantId: string; vatInclusive: boolean; endDate: Date };
+  reservation: { id: string; tenantId: string; vatInclusive: boolean; vatOnFees: boolean; endDate: Date };
   from: { unitId: string; name: string }; to: { unitId: string; name: string; propertyId: string };
-  pricing: MovePricing; newRate: number; newSubtotal: number; vatRate: number;
+  pricing: MovePricing; newRate: number; newSubtotal: number; rates: LineRates;
 }): Promise<{ billed: number; invoiceNumber: string | null; notCredited: number }> {
-  const { pricing, from, to, vatRate, reservation: r } = p;
+  const { pricing, from, to, rates, reservation: r } = p;
   const invoices = await tx.invoice.findMany({
     where: { reservationId: r.id, organizationId: p.organizationId, status: { notIn: ["CANCELLED", "VOID"] } },
     include: { lineItems: { orderBy: { sortOrder: "desc" } } },
@@ -100,7 +100,7 @@ export async function billUnitMove(tx: Prisma.TransactionClient, p: {
 
   const day = pricing.move.toISOString().slice(0, 10);
   const lineBase = {
-    organizationId: p.organizationId, category: "ROOM_CHARGE" as const, unitId: to.unitId, vatRate,
+    organizationId: p.organizationId, category: "ROOM_CHARGE" as const, unitId: to.unitId, ...rates,
     rateType: pricing.monthly ? ("MONTHLY" as const) : ("DAILY" as const), rateSource: "MANUAL_OVERRIDE" as const,
   };
 
@@ -160,20 +160,20 @@ export async function billUnitMove(tx: Prisma.TransactionClient, p: {
   }
   if (extra <= 0) return { ...nothing, notCredited: roundOMR(-extra) };
 
-  const vat = computeVat([{ amount: extra, vatRate }], 0, r.vatInclusive);
+  const vat = computeVat([{ amount: extra, ...rates }], 0, r);
   const now = new Date();
   const invoiceNumber = await nextInvoiceNumber(p.organizationId, tx);
   await tx.invoice.create({
     data: {
       organizationId: p.organizationId, invoiceNumber, reservationId: r.id, tenantId: r.tenantId, propertyId: to.propertyId,
       periodStart: pricing.move, periodEnd: extraEnd, invoiceType: "ADDITIONAL",
-      subtotal: vat.subtotal, discountAmount: 0, taxAmount: vat.taxAmount, vatInclusive: r.vatInclusive,
+      subtotal: vat.subtotal, discountAmount: 0, ...taxTotals(vat), vatInclusive: r.vatInclusive, vatOnFees: r.vatOnFees,
       totalAmount: vat.totalAmount, amountPaid: 0, balanceDue: vat.totalAmount,
       status: "PENDING", issueDate: now, dueDate: pricing.move > now ? pricing.move : now,
       createdById: p.userId, notes: `Unit move: ${from.name} to ${to.name}`,
       lineItems: {
         create: {
-          ...lineBase, quantity: 1, unitPrice: extra, lineTotal: extra, vatAmount: vat.taxAmount, sortOrder: 0,
+          ...lineBase, quantity: 1, unitPrice: extra, lineTotal: extra, ...vat.lines[0], sortOrder: 0,
           description: `${to.name} — price difference after moving from ${from.name} (${day} – ${iso(extraEnd)})`,
         },
       },

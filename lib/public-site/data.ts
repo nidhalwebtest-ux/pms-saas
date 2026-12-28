@@ -135,8 +135,10 @@ export type AvailabilityUnit = PublicUnit & {
   /** Long-stay discount (0 when none) and the guest's total after it. */
   discount: number;
   discountPercent: number | null;
-  /** VAT in the total, and whether it was added on top of the listed prices. */
+  /** VAT and fees in the total, and whether they were added on top of the listed prices. */
   tax: number;
+  serviceCharge: number;
+  tourismFee: number;
   taxAdded: boolean;
   total: number;
   rateAmount: number;
@@ -434,14 +436,14 @@ export async function searchAvailability(orgId: string, q: AvailabilityQuery): P
       const base = toPublicUnit(u);
       const available = !occupied.has(u.id);
       if (!available) {
-        return { ...base, available: false, tooShort: false, minNights: rules.defaultMinNights, nights, subtotal: 0, discount: 0, discountPercent: null, tax: 0, taxAdded: false, total: 0, rateAmount: 0, priceName: null, segments: [] };
+        return { ...base, available: false, tooShort: false, minNights: rules.defaultMinNights, nights, subtotal: 0, discount: 0, discountPercent: null, tax: 0, serviceCharge: 0, tourismFee: 0, taxAdded: false, total: 0, rateAmount: 0, priceName: null, segments: [] };
       }
       const priceResult = await getUnitPriceForRange(u.id, startDate, endDate);
       const segments = collapseToSegments(priceResult.dailyBreakdown);
       const subtotal = sumSubtotals(segments.map((s) => s.subtotal));
       const tooShort = nights < priceResult.minNights; // minimum stay: BLOCK online
       const ls = longStayDiscount(subtotal, nights, rules.longStayTiers);
-      const grand = calculateGrandTotal([subtotal], ls.amount, { rates: [vat.rateOf(u.id)], inclusive: vat.inclusive });
+      const grand = calculateGrandTotal([subtotal], ls.amount, { rates: [vat.ratesOf(u.id)], terms: vat.terms });
       return {
         ...base,
         available: !tooShort,
@@ -452,7 +454,9 @@ export async function searchAvailability(orgId: string, q: AvailabilityQuery): P
         discount: ls.amount,
         discountPercent: ls.tier?.percent ?? null,
         tax: grand.taxAmount,
-        taxAdded: !vat.inclusive && grand.taxAmount > 0,
+        serviceCharge: grand.serviceCharge,
+        tourismFee: grand.tourismFee,
+        taxAdded: !vat.terms.vatInclusive,
         total: grand.grandTotal,
         rateAmount: segments[0]?.ratePerNight ?? 0,
         priceName: segments[0]?.priceName ?? null,

@@ -80,6 +80,7 @@ export default function VatSettingsForm({ settings }: { settings: FormState }) {
 
           <fieldset>
             <legend className="block text-sm font-medium text-gray-700 mb-2">{t("modeLabel")}</legend>
+            <p className="text-xs text-gray-500 mb-2">{t("modeShared")}</p>
             <div className="space-y-2">
               {[true, false].map((value) => {
                 const key = value ? "included" : "added";

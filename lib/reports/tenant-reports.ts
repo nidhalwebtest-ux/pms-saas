@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineRevenue } from "@/lib/vat";
 
 /**
  * Tenant Reports — a tenant value/activity leaderboard for the period.
@@ -66,11 +66,11 @@ export async function getTenantReports(params: {
     }),
     prisma.invoice.findMany({
       where: { organizationId: orgId, status: { notIn: ["DRAFT", "CANCELLED", "VOID"] }, issueDate: { gte: rangeFrom, lt: rangeToExclusive }, ...(propertyId ? { propertyId } : {}) },
-      select: { tenantId: true, vatInclusive: true, discountAmount: true, lineItems: { select: { lineTotal: true, vatAmount: true } } },
+      select: { tenantId: true, vatInclusive: true, discountAmount: true, lineItems: { select: { lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } } },
     }),
     prisma.return.findMany({
       where: { organizationId: orgId, status: "active", createdAt: { gte: rangeFrom, lt: rangeToExclusive }, ...(propertyId ? { invoice: { propertyId } } : {}) },
-      select: { tenantId: true, reservation: { select: { vatInclusive: true } }, lineItems: { select: { lineTotal: true, vatAmount: true } } },
+      select: { tenantId: true, reservation: { select: { vatInclusive: true } }, lineItems: { select: { lineTotal: true, vatAmount: true, serviceAmount: true, tourismAmount: true } } },
     }),
     prisma.invoice.findMany({
       where: { organizationId: orgId, status: { in: ["PENDING", "PARTIALLY_PAID", "PARTIAL", "DUE", "ISSUED"] }, balanceDue: { gt: 0 }, issueDate: { lt: rangeToExclusive }, ...(propertyId ? { propertyId } : {}) },
@@ -99,7 +99,7 @@ export async function getTenantReports(params: {
   for (const ret of returns) {
     if (!ret.tenantId) continue;
     const a = ensure(ret.tenantId);
-    a.revenue = r3(a.revenue - ret.lineItems.reduce((s, li) => s + lineNetOfVat(li, ret.reservation.vatInclusive), 0));
+    a.revenue = r3(a.revenue - ret.lineItems.reduce((s, li) => s + lineRevenue(li, ret.reservation.vatInclusive), 0));
   }
   for (const inv of openInvoices) {
     ensure(inv.tenantId).balance = r3((byTenant.get(inv.tenantId)?.balance ?? 0) + Number(inv.balanceDue));

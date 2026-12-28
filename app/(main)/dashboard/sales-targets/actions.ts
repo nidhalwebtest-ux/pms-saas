@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
 import { requireOrgUser } from "@/lib/tenant";
 import { can, type Role } from "@/lib/permissions";
 
@@ -97,7 +97,7 @@ export async function getTargetVsActual(input: {
   const [invoices, returns] = await Promise.all([
     prisma.invoice.findMany({
       where: { organizationId: orgId, status: { notIn: ["DRAFT", "CANCELLED", "VOID"] }, issueDate: { gte: start, lt: end } },
-      select: { propertyId: true, vatInclusive: true, reservation: { select: { createdById: true } }, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } } },
+      select: { propertyId: true, vatInclusive: true, discountAmount: true, reservation: { select: { createdById: true } }, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true } } },
     }),
     prisma.return.findMany({
       where: { organizationId: orgId, status: "active", createdAt: { gte: start, lt: end } },
@@ -111,10 +111,11 @@ export async function getTargetVsActual(input: {
     actual.set(key, r3((actual.get(key) ?? 0) + amt));
   };
   for (const inv of invoices) {
-    const sum = inv.lineItems.reduce((s, li) => s + lineNetOfVat(li, inv.vatInclusive), 0);
+    const amounts = invoiceLineRevenue(inv);
+    const sum = amounts.reduce((s, x) => s + x, 0);
     if (scope === "RECEPTIONIST") add(inv.reservation?.createdById, sum);
     else if (scope === "BUILDING") add(inv.propertyId, sum);
-    else for (const li of inv.lineItems) add(li.unitId, lineNetOfVat(li, inv.vatInclusive));
+    else inv.lineItems.forEach((li, i) => add(li.unitId, amounts[i]));
   }
   for (const ret of returns) {
     const sum = ret.lineItems.reduce((s, li) => s + lineNetOfVat(li, ret.reservation.vatInclusive), 0);

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
 import type { RevReport, RevBuilding, RevTxn } from "./revenue-by-building";
 
 /**
@@ -43,7 +43,7 @@ export async function getRevenueByUnitType(params: {
     select: {
       id: true, invoiceNumber: true, issueDate: true, reservationId: true,
       reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      vatInclusive: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true, unitType: true } } } },
+      vatInclusive: true, discountAmount: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true, unitType: true } } } },
     },
   });
 
@@ -75,14 +75,15 @@ export async function getRevenueByUnitType(params: {
 
   for (const inv of invoices) {
     const guest = guestOf(inv.reservation);
-    for (const li of inv.lineItems) {
+    const amounts = invoiceLineRevenue(inv);
+    for (const [i, li] of inv.lineItems.entries()) {
       const uid = li.unitId;
       // unitId present but outside scope (property filter) → skip; else bucket under its type or OTHER.
       if (uid && propertyId && !unitInfo.has(uid)) continue;
       const code = (uid ? li.unit?.unitType || unitInfo.get(uid)?.type : null) || OTHER;
       const unitKey = uid ?? OTHER;
       const unitName = uid ? li.unit?.name ?? unitInfo.get(uid)?.name ?? "—" : "—";
-      const amt = lineNetOfVat(li, inv.vatInclusive);
+      const amt = amounts[i];
       const t = ensureT(code);
       const u = ensureU(t, unitKey, unitName);
       u.rev = r3(u.rev + amt); t.rev = r3(t.rev + amt);

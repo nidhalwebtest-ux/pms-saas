@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/access";
 import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
 import { loadUnitVat } from "@/lib/vat-server";
+import { resolveCommissionTerms } from "@/lib/commission-server";
 import { computeUnitPricings } from "@/lib/reservation-pricing";
 import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict";
 import { generateReservationNumber } from "@/lib/reservation-number";
@@ -88,6 +89,8 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
     { rates: pricings.map((p) => vat.rateOf(p.unitId)), inclusive: vat.inclusive },
   );
 
+  const commission = await resolveCommissionTerms(orgId, "website", "daily");
+
   try {
     const reservation = await prisma.$transaction(async (tx) => {
       const conflict = await getUnitConflict(tx, unit.id, unit.name, checkIn, checkOut);
@@ -100,6 +103,7 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
           organizationId: orgId,
           startDate: checkIn, endDate: checkOut,
           status: "CONFIRMED", rateType: "daily", frequency: "DAILY", source: "website",
+          ...commission,
           totalNights,
           amount: grand.grandTotal, totalPrice: grand.grandTotal,
           totalAmount: grand.totalAmount, discountAmount: grand.discountAmount,

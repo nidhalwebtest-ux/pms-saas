@@ -1,9 +1,10 @@
+import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenIfNo } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
-import { getUnitPriceForRange } from "@/lib/pricing";
-import { roundOMR, calculateNights, countCalendarMonths } from "@/lib/reservation-engine";
+import { calculateNights, roundOMR, countCalendarMonths } from "@/lib/reservation-engine";
+import { billUnitMove, loadMovePricing } from "@/lib/move-billing";
 import { computeVat } from "@/lib/vat";
 import { loadUnitVat } from "@/lib/vat-server";
 
@@ -134,85 +135,20 @@ export async function POST(
     );
   }
 
-  const remainingNights = calculateNights(moveDate, periodEnd);
-  const fromRateAmount = roundOMR(Number(fromRU.rateAmount));
-  const isMonthlyReservation = fromRU.rateType === "monthly" || fromRU.rateType === "MONTHLY";
-  const remainingMonths = isMonthlyReservation ? Math.max(1, countCalendarMonths(moveDate, periodEnd)) : 0;
+  const isMonthlyReservation = fromRU.rateType.toLowerCase() === "monthly";
+  const pricing = await loadMovePricing(r, fromRU, moveDate);
 
-  // Compute new unit pricing outside TX for performance.
-  // Monthly reservations bill in months (not days), so toRatePerNight here
-  // actually means "rate for the same billing unit as fromRU" — for monthly
-  // that's a per-month figure, fallback to the existing monthly rate.
-  const toUnitPricing = await getUnitPriceForRange(toUnitId, moveDate, periodEnd);
-  const toRatePerNight = isMonthlyReservation
-    ? fromRateAmount
-    : (toUnitPricing.nights > 0
-        ? roundOMR(toUnitPricing.totalAmount / toUnitPricing.nights)
-        : fromRateAmount);
-
-  // Calculate old unit revised subtotal (from its effectiveCheckIn to moveDate)
-  const fromEffectiveCheckIn = fromRU.effectiveCheckIn
-    ? new Date(fromRU.effectiveCheckIn)
-    : new Date(r.startDate);
-  fromEffectiveCheckIn.setHours(0, 0, 0, 0);
-
-  const oldUnitRevised = await getUnitPriceForRange(fromUnitId, fromEffectiveCheckIn, moveDate);
-  const monthsStayedOnOld = isMonthlyReservation
-    ? countCalendarMonths(fromEffectiveCheckIn, moveDate)
-    : 0;
-  const oldUnitRevisedSubtotal = isMonthlyReservation
-    ? roundOMR(fromRateAmount * monthsStayedOnOld)
-    : roundOMR(oldUnitRevised.totalAmount);
-
-  // Determine new unit's rate and subtotal based on pricingOption
-  let selectedRateAmount: number;
-  let newUnitSubtotal: number;
-  let rateSource: string;
-
-  // Monthly reservations bill the new unit at monthlyRate × remainingMonths;
-  // daily ones at toUnitPricing.totalAmount or rate × remainingNights.
-  const periodCount = isMonthlyReservation ? remainingMonths : remainingNights;
-  const monthlyMarketSubtotal = roundOMR(toRatePerNight * periodCount);
-
-  switch (pricingOption) {
-    case "apply_new_rate":
-      selectedRateAmount = toRatePerNight;
-      newUnitSubtotal = isMonthlyReservation ? monthlyMarketSubtotal : roundOMR(toUnitPricing.totalAmount);
-      rateSource = "default_price";
-      break;
-    case "charge_difference":
-      selectedRateAmount = toRatePerNight;
-      newUnitSubtotal = isMonthlyReservation ? monthlyMarketSubtotal : roundOMR(toUnitPricing.totalAmount);
-      rateSource = "default_price";
-      break;
-    case "complimentary":
-      selectedRateAmount = fromRateAmount;
-      newUnitSubtotal = roundOMR(fromRateAmount * periodCount);
-      rateSource = "manual_override";
-      break;
-    case "keep_original_rate":
-      selectedRateAmount = fromRateAmount;
-      newUnitSubtotal = roundOMR(fromRateAmount * periodCount);
-      rateSource = "manual_override";
-      break;
-    default:
-      selectedRateAmount = toRatePerNight;
-      newUnitSubtotal = isMonthlyReservation ? monthlyMarketSubtotal : roundOMR(toUnitPricing.totalAmount);
-      rateSource = "default_price";
-  }
-
-  // customRate overrides everything when provided. For monthly it's a monthly
-  // rate; for daily it's a nightly rate.
-  if (customRate !== undefined && customRate > 0) {
-    selectedRateAmount = roundOMR(customRate);
-    newUnitSubtotal = roundOMR(customRate * periodCount);
-    rateSource = "manual_override";
-  }
+  // Complimentary / keep-rate moves cost what the rest of the stay already did.
+  // Otherwise the new unit's own price applies, unless a rate was typed in.
+  const keepsRate = pricingOption === "complimentary" || pricingOption === "keep_original_rate";
+  const custom = !keepsRate && customRate !== undefined && customRate > 0;
+  const next = keepsRate ? pricing.same() : custom ? pricing.at(customRate) : await pricing.market(toUnitId);
+  const rateSource = keepsRate || custom ? "manual_override" : "default_price";
 
   // Get toUnit name for activity log
-  const toUnit = await prisma.unit.findUnique({
-    where: { id: toUnitId },
-    select: { id: true, name: true },
+  const toUnit = await prisma.unit.findFirst({
+    where: { id: toUnitId, isActive: true, property: { organizationId: actor.organizationId! } },
+    select: { id: true, name: true, propertyId: true },
   });
   if (!toUnit) {
     return NextResponse.json({ error: "Destination unit not found" }, { status: 404 });
@@ -226,10 +162,9 @@ export async function POST(
     return NextResponse.json({ error: "Source unit not found" }, { status: 404 });
   }
 
-  // Determine if this is a move happening today (affects unit status updates)
-  const isToday = moveDate.getTime() === today.getTime();
 
   let newGrandTotal = 0;
+  let billing = { billed: 0, invoiceNumber: null as string | null, notCredited: 0 };
 
   // A booking made without VAT stays without it; otherwise the new building's rule applies.
   const bookedWithVat = r.reservationUnits.some((ru) => Number(ru.vatRate) > 0);
@@ -251,8 +186,12 @@ export async function POST(
           effectiveCheckOut: moveDate,
           moveReason,
           moveDate,
-          nights: isMonthlyReservation ? Math.max(1, monthsStayedOnOld) : oldUnitRevised.nights,
-          subtotal: oldUnitRevisedSubtotal,
+          nights: isMonthlyReservation
+            ? countCalendarMonths(fromRU.effectiveCheckIn ?? r.startDate, moveDate)
+            : pricing.keptSegments!.reduce((s, x) => s + x.nights, 0),
+          subtotal: pricing.kept,
+          // The booked breakdown covers the whole stay, so it no longer applies as is.
+          pricingSegments: pricing.keptSegments ? (pricing.keptSegments as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         },
       });
 
@@ -262,10 +201,12 @@ export async function POST(
           reservationId: id,
           unitId: toUnitId,
           rateType: fromRU.rateType,
-          rateAmount: selectedRateAmount,
+          rateAmount: next.rate,
           rateSource,
-          nights: isMonthlyReservation ? remainingMonths : remainingNights,
-          subtotal: newUnitSubtotal,
+          nights: isMonthlyReservation ? Math.max(1, countCalendarMonths(moveDate, periodEnd)) : calculateNights(moveDate, periodEnd),
+          subtotal: next.subtotal,
+          ...(next.segments ? { pricingSegments: next.segments as unknown as Prisma.InputJsonValue } : {}),
+          effectiveCheckOut: fromRU.effectiveCheckOut,
           vatRate: toVatRate,
           effectiveCheckIn: moveDate,
         },
@@ -305,6 +246,12 @@ export async function POST(
         },
       });
 
+      billing = await billUnitMove(tx, {
+        organizationId: actor.organizationId!, userId: actor.id, reservation: r,
+        from: { unitId: fromUnitId, name: fromUnit.name }, to: { unitId: toUnitId, name: toUnit.name, propertyId: toUnit.propertyId },
+        pricing, newRate: next.rate, newSubtotal: next.subtotal, vatRate: toVatRate,
+      });
+
       // e. Flip unit statuses for any move whose effective date is today or
       // earlier. Future-dated moves still wait — but a backdated or same-day
       // move needs to free the old unit and occupy the new one immediately.
@@ -335,7 +282,7 @@ export async function POST(
           reservationId: id,
           organizationId: actor.organizationId!,
           action: "UNIT_MOVED",
-          description: `Guest moved from Unit ${fromUnit.name} to Unit ${toUnit.name} on ${moveDate.toISOString().slice(0, 10)}. Reason: ${reason}. Pricing: ${pricingOption.replace(/_/g, " ")}.`,
+          description: `Guest moved from Unit ${fromUnit.name} to Unit ${toUnit.name} on ${moveDate.toISOString().slice(0, 10)}. Reason: ${reason}. Pricing: ${pricingOption.replace(/_/g, " ")}.${billing.invoiceNumber ? ` Difference of ${billing.billed.toFixed(3)} OMR billed on ${billing.invoiceNumber}.` : ""}`,
           performedById: actor.id,
           metadata: {
             fromUnitId,
@@ -347,6 +294,7 @@ export async function POST(
             notes: notes ?? null,
             pricingOption,
             newGrandTotal,
+            ...billing,
           },
         },
       });
@@ -360,5 +308,6 @@ export async function POST(
     toUnit: toUnit.name,
     moveDate: moveDate.toISOString(),
     newGrandTotal,
+    ...billing,
   });
 }

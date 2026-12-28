@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { createReservationCore, MonthlyBlockedError, DoubleBookingError } from "@/lib/reservation-engine-core";
 import { getUnitConflict } from "@/lib/reservation-conflict";
+import { normalizeSource } from "@/lib/commission";
 import { parseOmrAmount, parseImportDate } from "../value-parsers";
 import type { ImportAdapter, FieldSpec, ImportContext, ParsedRowResult, RowError } from "../types";
 
@@ -198,7 +199,7 @@ export const reservationsAdapter: ImportAdapter<ReservationRow> = {
         startDate: startDate!,
         endDate: endDate!,
         rateType: rateType!,
-        source: get("source") || undefined,
+        source: get("source") ? normalizeSource(get("source")) : undefined,
         notes: get("notes") || undefined,
         discountAmount,
       },

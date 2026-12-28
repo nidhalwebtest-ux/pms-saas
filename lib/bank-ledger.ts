@@ -24,6 +24,7 @@ export interface LedgerInput {
   reference?:     string | null;
   paymentId?:     string | null;
   expenseId?:     string | null;
+  brokerPayoutId?: string | null;
   cashierSessionId?: string | null;
   transferGroupId?: string | null;
   createdById?:   string | null;
@@ -47,6 +48,7 @@ export async function postBankTxn(tx: Prisma.TransactionClient, input: LedgerInp
       reference:      input.reference ?? null,
       paymentId:      input.paymentId ?? null,
       expenseId:      input.expenseId ?? null,
+      brokerPayoutId: input.brokerPayoutId ?? null,
       cashierSessionId: input.cashierSessionId ?? null,
       transferGroupId: input.transferGroupId ?? null,
       createdById:    input.createdById ?? null,

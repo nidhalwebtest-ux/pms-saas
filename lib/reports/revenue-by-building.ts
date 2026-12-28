@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
 
 /**
  * Revenue by Building report aggregation.
@@ -63,7 +63,7 @@ export async function getRevenueByBuilding(params: {
       id: true, invoiceNumber: true, issueDate: true, propertyId: true, reservationId: true,
       property: { select: { name: true } },
       reservation: { select: { reservationNumber: true, tenant: { select: { firstName: true, lastName: true } } } },
-      vatInclusive: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true } } } },
+      vatInclusive: true, discountAmount: true, lineItems: { select: { unitId: true, lineTotal: true, vatAmount: true, unit: { select: { name: true } } } },
     },
   });
 
@@ -97,9 +97,10 @@ export async function getRevenueByBuilding(params: {
     if (!pid) continue;
     const b = ensureB(pid, inv.property?.name ?? "—");
     const guest = inv.reservation?.tenant ? `${inv.reservation.tenant.firstName ?? ""} ${inv.reservation.tenant.lastName ?? ""}`.trim() : "—";
-    for (const li of inv.lineItems) {
+    const amounts = invoiceLineRevenue(inv);
+    for (const [i, li] of inv.lineItems.entries()) {
       const uid = li.unitId ?? "—";
-      const amt = lineNetOfVat(li, inv.vatInclusive);
+      const amt = amounts[i];
       const u = ensureU(b, uid, li.unit?.name ?? unitInfo.get(uid)?.name ?? "—");
       u.rev = r3(u.rev + amt); b.rev = r3(b.rev + amt);
       const key = `inv:${inv.id}`;

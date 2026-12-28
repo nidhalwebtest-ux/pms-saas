@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import ExtendStayModal from "@/components/reservations/ExtendStayModal";
 import MoveUnitModal from "@/components/reservations/MoveUnitModal";
+import CommissionCard, { type CommissionInfo } from "@/components/reservations/CommissionCard";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useTranslations, useLocale } from "next-intl";
@@ -148,6 +149,7 @@ type ReservationData = {
   discountAmount: string;
   taxAmount: string;
   vatInclusive: boolean;
+  commission: CommissionInfo;
   grandTotal: string;
   amountPaid: string;
   balanceDue: string;
@@ -228,14 +230,8 @@ function useFmtMethod() {
 }
 
 function useFmtSource() {
-  const t = useTranslations("reservations.detail.sourcesMap");
-  return (s: string) => {
-    try {
-      return t(s as "walk_in" | "phone" | "whatsapp" | "website" | "agent" | "online");
-    } catch {
-      return s;
-    }
-  };
+  const t = useTranslations("tenants.sources");
+  return (s: string) => (t.has(s) ? t(s) : s);
 }
 
 function useFmtUnitType() {
@@ -2533,6 +2529,8 @@ export default function ReservationDetail({ id, allowEarlyCheckIn = false, overp
                 </div>
               </div>
             </div>
+
+            <CommissionCard reservationId={res.id} status={res.status} monthly={res.rateType.toLowerCase() === "monthly"} commission={res.commission} onSaved={afterAction} />
 
             {/* Section 4b: Returns */}
             {res.returns.length > 0 && (

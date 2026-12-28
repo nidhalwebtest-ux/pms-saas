@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accommodationVatRate, computeVat, lineNetOfVat, serviceVatRate, spreadDiscount } from "./vat";
+import { accommodationVatRate, computeVat, invoiceLineRevenue, lineNetOfVat, serviceVatRate, spreadDiscount } from "./vat";
 
 const org = { vatEnabled: true, vatRate: 5, vatPricesInclude: true };
 const building = { vatOnDaily: true, vatOnMonthly: false };
@@ -83,4 +83,16 @@ test("whole-stay discount spreads over cycles and sums exactly", () => {
 test("net revenue excludes VAT in both modes", () => {
   assert.equal(lineNetOfVat({ lineTotal: 105, vatAmount: 5 }, true), 100);
   assert.equal(lineNetOfVat({ lineTotal: 100, vatAmount: 5 }, false), 100);
+});
+
+test("line revenue takes off the discount and sums to the invoice total before VAT", () => {
+  for (const inclusive of [true, false]) {
+    const v = computeVat([{ amount: 100, vatRate: 5 }, { amount: 33.333, vatRate: 0 }], 10, inclusive);
+    const lines = invoiceLineRevenue({
+      discountAmount: 10, vatInclusive: inclusive,
+      lineItems: [{ lineTotal: 100, vatAmount: v.lineVat[0] }, { lineTotal: 33.333, vatAmount: v.lineVat[1] }],
+    });
+    const sum = lines.reduce((s, x) => s + Math.round(x * 1000), 0);
+    assert.equal(sum, Math.round((v.totalAmount - v.taxAmount) * 1000));
+  }
 });

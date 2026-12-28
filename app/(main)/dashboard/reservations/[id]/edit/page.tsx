@@ -31,6 +31,8 @@ export default async function EditReservationPage({
       id: true, organizationId: true, status: true, invoicesGenerated: true,
       startDate: true, endDate: true, rateType: true, source: true, notes: true,
       discountAmount: true,
+      channelCommissionRate: true, brokerCommissionType: true, brokerCommissionValue: true, brokerPayPlan: true,
+      broker: { select: { id: true, name: true, nameAr: true } },
       tenant: {
         select: {
           id: true, firstName: true, lastName: true,
@@ -98,6 +100,14 @@ export default async function EditReservationPage({
         defaultDiscount={discountNum > 0 ? discountNum.toString() : ""}
         defaultSource={reservation.source ?? "walk_in"}
         defaultNotes={reservation.notes ?? ""}
+        defaultCommission={{
+          channelRate: String(Number(reservation.channelCommissionRate)),
+          brokerId:    reservation.broker?.id ?? "",
+          brokerType:  reservation.brokerCommissionType,
+          brokerValue: reservation.broker ? String(Number(reservation.brokerCommissionValue)) : "",
+          brokerPlan:  reservation.brokerPayPlan,
+        }}
+        currentBroker={reservation.broker}
       />
     </div>
   );

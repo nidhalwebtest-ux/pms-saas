@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getActor } from "@/lib/current-user";
-import { getUnitPriceForRange } from "@/lib/pricing";
-import { collapseToSegments, calculateNights, countCalendarMonths, roundOMR } from "@/lib/reservation-engine";
+import { loadMovePricing } from "@/lib/move-billing";
+import { calculateNights, countCalendarMonths, roundOMR } from "@/lib/reservation-engine";
 
 export async function GET(req: NextRequest) {
   const actor = await getActor();
@@ -100,6 +100,7 @@ export async function GET(req: NextRequest) {
 
   const fromRateAmount = roundOMR(Number(fromRU.rateAmount));
   const availableUnits = [];
+  const pricing = await loadMovePricing(reservation, fromRU, moveDate);
 
   for (const unit of candidateUnits) {
     // Check for conflicting reservations over [moveDate, periodEnd)
@@ -127,59 +128,13 @@ export async function GET(req: NextRequest) {
 
     if (conflict) continue;
 
-    // Unit is available — compute pricing
-    const priceResult = await getUnitPriceForRange(unit.id, moveDate, periodEnd);
-
-    let rateAmount: number;
-    let segments: { startDate: string; endDate: string; nights: number; ratePerNight: number; subtotal: number; priceName: string | null }[];
-    let subtotal: number;
-
-    if (isMonthly) {
-      // Monthly reservation: rateAmount on the FROM unit IS a monthly rate.
-      // Bill the candidate at the same monthly rate (so a same-rate move
-      // shows zero difference) until proper monthly pricing per unit exists.
-      rateAmount = fromRateAmount;
-      const months = remainingMonths > 0 ? remainingMonths : 1;
-      subtotal = roundOMR(fromRateAmount * months);
-      const from = moveDate.toISOString().slice(0, 10);
-      const to   = new Date(periodEnd.getTime() - 86400000).toISOString().slice(0, 10);
-      segments = [{
-        startDate: from, endDate: to,
-        // For monthly, "nights" carries the months count to keep the wire
-        // shape stable — the modal switches the column header to "Months".
-        nights: months, ratePerNight: fromRateAmount,
-        subtotal, priceName: null,
-      }];
-    } else if (priceResult.totalAmount > 0) {
-      // DB prices configured for this unit
-      const rawSegments = collapseToSegments(priceResult.dailyBreakdown);
-      segments = rawSegments.map((s) => ({
-        startDate: s.startDate, endDate: s.endDate,
-        nights: s.nights, ratePerNight: s.ratePerNight,
-        subtotal: s.subtotal, priceName: s.priceName,
-      }));
-      subtotal   = roundOMR(priceResult.totalAmount);
-      rateAmount = remainingNights > 0 ? roundOMR(priceResult.totalAmount / remainingNights) : fromRateAmount;
-    } else {
-      // No DB prices — default to the FROM unit's existing rate so the comparison is meaningful
-      rateAmount = fromRateAmount;
-      subtotal   = roundOMR(fromRateAmount * remainingNights);
-      const from = moveDate.toISOString().slice(0, 10);
-      const to   = new Date(periodEnd.getTime() - 86400000).toISOString().slice(0, 10);
-      segments = [{
-        startDate: from, endDate: to,
-        nights: remainingNights, ratePerNight: fromRateAmount,
-        subtotal, priceName: null,
-      }];
-    }
-
+    const { rate: rateAmount, subtotal, segments, priceName } = await pricing.market(unit.id);
     const rateDifference = roundOMR(rateAmount - fromRateAmount);
-    const priceName      = segments[0]?.priceName ?? null;
 
     availableUnits.push({
       id: unit.id, name: unit.name, floor: unit.floor,
       unitType: unit.unitType, propertyName: unit.propertyName, propertyId: unit.propertyId,
-      rateAmount, priceName, rateDifference, segments, subtotal,
+      rateAmount, priceName, rateDifference, segments: segments ?? [], subtotal,
     });
   }
 
@@ -195,6 +150,10 @@ export async function GET(req: NextRequest) {
       id:         fromRU.unitId,
       name:       fromRU.unit.name,
       rateAmount: fromRateAmount,
+      // What the rest of the stay is priced at now, and how many times a rate is
+      // charged over it (nights, or months counting part months).
+      remaining:  pricing.remaining,
+      rateUnits:  pricing.monthly ? pricing.at(1).subtotal : remainingNights,
     },
     availableUnits,
   });

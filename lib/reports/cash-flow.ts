@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
  *   Inflows  = payments received (Payment, isRefund=false) by payment date.
  *   Outflows = refunds (Payment isRefund=true) + expenses that have been approved
  *              or processed (status APPROVED/PROCESSED) by their effective date
- *              (processedAt ?? reviewedAt ?? submittedAt).
+ *              (processedAt ?? reviewedAt ?? submittedAt) + broker payouts. Under a
+ *              building filter only payouts from that building's cash drawer count.
  *   Net      = inflows − outflows; Cumulative = running sum of net (opening 0).
  *
  * The building filter is best-effort for payments (attributed via invoice /
@@ -26,7 +27,8 @@ export interface CashBucket {
   inflows: number;
   expenses: number;
   refunds: number;
-  outflows: number;   // = expenses + refunds
+  payouts: number;    // broker commission paid
+  outflows: number;   // = expenses + refunds + payouts
   net: number;        // inflows − outflows
   cumulative: number; // running net
   txCount: number;
@@ -39,6 +41,7 @@ export interface CashReport {
     outflows: number;
     expenses: number;
     refunds: number;
+    payouts: number;
     net: number;
     txCount: number;
     peakNet: number;
@@ -98,7 +101,7 @@ export async function getCashFlow(params: {
       }
     : {};
 
-  const [payments, expenses] = await Promise.all([
+  const [payments, expenses, payouts] = await Promise.all([
     prisma.payment.findMany({
       where: { organizationId: orgId, date: { gte: rangeFrom, lt: rangeToExclusive }, ...paymentPropertyFilter },
       select: { amount: true, date: true, isRefund: true },
@@ -112,11 +115,16 @@ export async function getCashFlow(params: {
       },
       select: { amount: true, submittedAt: true, reviewedAt: true, processedAt: true },
     }),
+    prisma.brokerPayout.findMany({
+      where: { organizationId: orgId, cancelledAt: null, date: { gte: rangeFrom, lt: rangeToExclusive }, ...(propertyId ? { propertyId } : {}) },
+      select: { amount: true, date: true },
+    }),
   ]);
 
   const inflow = new Array(buckets.length).fill(0);
   const refundOut = new Array(buckets.length).fill(0);
   const expenseOut = new Array(buckets.length).fill(0);
+  const payoutOut = new Array(buckets.length).fill(0);
   const txc = new Array(buckets.length).fill(0);
 
   for (const p of payments) {
@@ -137,9 +145,16 @@ export async function getCashFlow(params: {
     txc[bi]++;
   }
 
+  for (const p of payouts) {
+    const bi = findBucket(p.date.getTime());
+    if (bi < 0) continue;
+    payoutOut[bi] = r3(payoutOut[bi] + Number(p.amount));
+    txc[bi]++;
+  }
+
   let running = 0;
   const bucketsOut: CashBucket[] = buckets.map((b, i) => {
-    const outflows = r3(expenseOut[i] + refundOut[i]);
+    const outflows = r3(expenseOut[i] + refundOut[i] + payoutOut[i]);
     const net = r3(inflow[i] - outflows);
     running = r3(running + net);
     return {
@@ -149,6 +164,7 @@ export async function getCashFlow(params: {
       inflows: r3(inflow[i]),
       expenses: r3(expenseOut[i]),
       refunds: r3(refundOut[i]),
+      payouts: r3(payoutOut[i]),
       outflows,
       net,
       cumulative: running,
@@ -159,7 +175,8 @@ export async function getCashFlow(params: {
   const inflows = r3(bucketsOut.reduce((s, b) => s + b.inflows, 0));
   const expensesTot = r3(bucketsOut.reduce((s, b) => s + b.expenses, 0));
   const refundsTot = r3(bucketsOut.reduce((s, b) => s + b.refunds, 0));
-  const outflows = r3(expensesTot + refundsTot);
+  const payoutsTot = r3(bucketsOut.reduce((s, b) => s + b.payouts, 0));
+  const outflows = r3(expensesTot + refundsTot + payoutsTot);
   const txCount = bucketsOut.reduce((s, b) => s + b.txCount, 0);
   let peak = bucketsOut[0] ?? null;
   for (const b of bucketsOut) if (b.net > (peak?.net ?? -Infinity)) peak = b;
@@ -168,7 +185,7 @@ export async function getCashFlow(params: {
     granularity: gran,
     buckets: bucketsOut,
     kpis: {
-      inflows, outflows, expenses: expensesTot, refunds: refundsTot,
+      inflows, outflows, expenses: expensesTot, refunds: refundsTot, payouts: payoutsTot,
       net: r3(inflows - outflows),
       txCount,
       peakNet: peak?.net ?? 0,

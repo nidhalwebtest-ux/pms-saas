@@ -19,6 +19,7 @@ import {
 } from "@heroicons/react/24/outline";
 import type { SortingState } from "@tanstack/react-table";
 import type { DisplayStatus, TabKey } from "@/lib/reservation-status";
+import { BOOKING_SOURCES } from "@/lib/commission";
 import {
   Alert,
   Badge,
@@ -378,7 +379,7 @@ export default function ReservationsView({
   const tStatus  = useTranslations("reservations.statuses");
   const tActions = useTranslations("reservations.actions");
   const tEmpty   = useTranslations("reservations.empty");
-  const tSrc     = useTranslations("reservations.sources");
+  const tSrc     = useTranslations("tenants.sources");
   const tNoShow  = useTranslations("reservations.noShowModal");
   const tCancel  = useTranslations("reservations.cancelModal");
   const confirm  = useConfirmDialog();
@@ -722,11 +723,7 @@ export default function ReservationsView({
                   allValue: "",
                   options:  [
                     { value: "",         label: t("allSources") },
-                    { value: "walk_in",  label: tSrc("walkIn") },
-                    { value: "phone",    label: tSrc("phone") },
-                    { value: "whatsapp", label: tSrc("whatsapp") },
-                    { value: "online",   label: tSrc("online") },
-                    { value: "agent",    label: tSrc("agent") },
+                    ...BOOKING_SOURCES.map((k) => ({ value: k, label: tSrc(k) })),
                   ],
                   onChange: (v) => setAdvFilters((s) => ({ ...s, source: v })),
                 },

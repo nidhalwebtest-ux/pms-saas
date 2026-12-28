@@ -200,16 +200,17 @@ export async function POST(
         });
       }
 
-      // Recalculate reservation totals from updated RUs
-      const allActiveRUs = await tx.reservationUnit.findMany({
-        where:  { reservationId: id, isMovedOut: { not: true } },
+      // Recalculate reservation totals from every unit, including nights spent on
+      // one the guest has since moved out of.
+      const allUnits = await tx.reservationUnit.findMany({
+        where:  { reservationId: id },
         select: { subtotal: true, vatRate: true },
       });
       const resVat = computeVat(
-        allActiveRUs.map((ru) => ({ amount: Number(ru.subtotal), vatRate: Number(ru.vatRate) })),
+        allUnits.map((ru) => ({ amount: Number(ru.subtotal), vatRate: Number(ru.vatRate) })),
         Number(r.discountAmount), r.vatInclusive,
       );
-      const newTotalAmount  = roundOMR(allActiveRUs.reduce((s, ru) => s + Number(ru.subtotal), 0));
+      const newTotalAmount  = roundOMR(allUnits.reduce((s, ru) => s + Number(ru.subtotal), 0));
       const newGrand        = resVat.totalAmount;
       const totalNights     = calculateNights(new Date(r.startDate), newCheckOut);
       newGrandTotal         = newGrand;

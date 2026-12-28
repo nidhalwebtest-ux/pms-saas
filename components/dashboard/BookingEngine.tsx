@@ -44,6 +44,8 @@ import {
 } from "@/lib/reservation-engine";
 import { longStayDiscount, type LongStayTier } from "@/lib/stay-rules";
 import TenantForm from "@/components/dashboard/TenantForm";
+import { BOOKING_SOURCES } from "@/lib/commission";
+import CommissionFields, { commissionBody, EMPTY_COMMISSION, useCommissionOptions, type CommissionValue } from "@/components/reservations/CommissionFields";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -116,15 +118,6 @@ const STEP_DEFS = [
   { id: 5, key: "confirm", icon: CheckCircleIcon },
 ] as const;
 
-const SOURCE_KEYS = [
-  "walk_in",
-  "referral",
-  "online",
-  "agent",
-  "returning",
-  "corporate_contract",
-] as const;
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function fmtOMR(v: number) {
@@ -183,6 +176,8 @@ export default function BookingEngine({
   defaultDiscount,
   defaultSource,
   defaultNotes,
+  defaultCommission,
+  currentBroker,
 }: {
   properties: PropertyOption[];
   defaultTenant?: TenantResult | null;
@@ -198,6 +193,8 @@ export default function BookingEngine({
   defaultDiscount?: string;
   defaultSource?: string;
   defaultNotes?: string;
+  defaultCommission?: CommissionValue;
+  currentBroker?: { id: string; name: string; nameAr: string | null } | null;
 }) {
   const editMode = !!reservationId;
   const router = useRouter();
@@ -212,7 +209,8 @@ export default function BookingEngine({
   const tConflict  = useTranslations("reservations.bookingEngine.step3.conflict");
   const tStep4     = useTranslations("reservations.bookingEngine.step4");
   const tStep5     = useTranslations("reservations.bookingEngine.step5");
-  const tSrc       = useTranslations("reservations.bookingEngine.sources");
+  const tSrc       = useTranslations("tenants.sources");
+  const tCommission = useTranslations("commission");
   const tNav       = useTranslations("reservations.bookingEngine.nav");
   const tCommon    = useTranslations("common");
   const tUnitTypes = useTranslations("reservations.detail.unitTypes");
@@ -296,6 +294,14 @@ export default function BookingEngine({
   const tVat = useTranslations("vatLabels");
   const [source,    setSource]    = useState(defaultSource ?? "walk_in");
   const [notes,     setNotes]     = useState(defaultNotes ?? "");
+  const commissionOptions = useCommissionOptions();
+  const [commission, setCommission] = useState<CommissionValue>(defaultCommission ?? EMPTY_COMMISSION);
+  // Until someone types a rate, show the source's default (the server applies
+  // the same one when channelRate is left null).
+  const defaultRate = commissionOptions?.channelRates[source];
+  const shownCommission = commission.channelRate === null && defaultRate !== undefined
+    ? { ...commission, channelRate: String(defaultRate) } : commission;
+  const sourceOptions = (BOOKING_SOURCES as readonly string[]).includes(source) ? BOOKING_SOURCES : [source, ...BOOKING_SOURCES];
 
   // ── Step 5: Submit ────────────────────────────────────────────────────────
   const [submitting, setSubmitting] = useState(false);
@@ -551,6 +557,7 @@ export default function BookingEngine({
             notes:          notes || null,
             discountAmount: parseFloat(discount) || 0,
             unitOverrides,
+            commission: commissionBody(commission, rateType === "monthly"),
           }),
         },
       );
@@ -1221,10 +1228,14 @@ export default function BookingEngine({
               <Select
                 label={tStep4("source")}
                 value={source}
-                onChange={(e) => setSource(e.target.value)}
-                options={SOURCE_KEYS.map((k) => ({ value: k, label: tSrc(k) }))}
+                onChange={(e) => { setSource(e.target.value); setCommission((c) => ({ ...c, channelRate: null })); }}
+                options={sourceOptions.map((k) => ({ value: k, label: tSrc.has(k) ? tSrc(k) : k }))}
                 reserveMessageSpace={false}
               />
+            </div>
+            <div>
+              <CommissionFields value={shownCommission} onChange={setCommission} options={commissionOptions} currentBroker={currentBroker} monthly={rateType === "monthly"} />
+              <p className="mt-1.5 text-xs text-gray-500">{tCommission(rateType === "monthly" ? "rulesMonthly" : "rules")}</p>
             </div>
             <TextArea
               label={tStep4("notes")}

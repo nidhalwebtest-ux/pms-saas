@@ -478,6 +478,8 @@
     "reservationSettings": "Reservation Settings",
     "paymentSettings": "Payment Settings",
     "vatSettings": "VAT Settings",
+    "commissionSettings": "Commission Settings",
+    "brokers": "Brokers",
     "bankAccounts": "Bank Accounts",
     "returnSettings": "Return Settings",
     "unitSettings": "Unit Settings",
@@ -2770,7 +2772,7 @@
       "options": {
         "chargeDifference": {
           "label": "Charge the difference",
-          "desc": "Guest pays the rate difference ({diff} OMR/night × {nights} nights)"
+          "desc": "Guest pays the price difference for the rest of the stay ({amount})"
         },
         "complimentary": {
           "label": "Complimentary upgrade — no charge",
@@ -2778,11 +2780,11 @@
         },
         "applyNewRate": {
           "label": "Apply new unit rate",
-          "desc": "Recalculate remaining stay at {rate} OMR/night"
+          "desc": "Recalculate remaining stay at {rate}"
         },
         "keepOriginalRate": {
           "label": "Keep original rate",
-          "desc": "Keep {rate} OMR/night regardless of new unit price"
+          "desc": "Keep {rate} regardless of new unit price"
         }
       },
       "confirmButton": "Confirm Unit Move",
@@ -2794,8 +2796,12 @@
         "loadNetwork": "Network error loading available units"
       },
       "success": {
-        "moved": "Guest moved from {from} to {to} successfully"
+        "moved": "Guest moved from {from} to {to} successfully",
+        "movedBilled": "Guest moved from {from} to {to}. {amount} billed on {invoice}."
       },
+      "billingHint": "If this stay is already invoiced, the difference is billed on a new invoice, plus VAT where it applies. Drafts not issued yet are updated instead.",
+      "billingHintLower": "Only invoices not issued yet get the lower price. Issued invoices keep their amount.",
+      "notCredited": "Issued invoices were not reduced. {amount} was not credited to the guest.",
       "ratePerMonth": "{amount} OMR/month",
       "rateDiffPerMonth": "{amount}/month",
       "unitMetaFullMonthly": "Floor {floor} — {type} — {rate} OMR/month",
@@ -2837,6 +2843,7 @@
       "pnl-by-building": "P&L by Building",
       "expense-breakdown": "Expense Breakdown",
       "spend-by-vendor": "Spend by Vendor",
+      "commissions": "Commissions",
       "receptionist-performance": "Receptionist Performance",
       "tenant-reports": "Tenant Reports",
       "maintenance": "Maintenance",
@@ -3173,11 +3180,12 @@
       "source": "Source: PMS"
     },
     "cashflow": {
+      "colPayouts": "Broker payouts",
       "subtitle": "Money in vs money out · ",
       "kpiNet": "Net cash flow",
       "kpiIn": "Cash in",
       "kpiOut": "Cash out",
-      "outSplit": "{expenses} expenses · {refunds} refunds",
+      "outSplit": "{expenses} expenses · {refunds} refunds · {payouts} brokers",
       "kpiPeak": "Best period",
       "omr": "OMR",
       "chartTitle": "Cash in vs out over time",
@@ -3193,10 +3201,12 @@
       "colNet": "Net",
       "colRunning": "Cumulative",
       "total": "Total",
-      "footer": "Live data · cash basis · payments received, expenses approved/processed, refunds paid",
+      "footer": "Live data · cash basis · payments received, expenses approved/processed, refunds and broker payouts paid",
       "source": "Source: PMS"
     },
     "pnl": {
+      "colCommission": "Commission",
+      "commissionSub": "plus {amount} OMR commission",
       "subtitle": "Net profit by building · ",
       "kpiNet": "Net profit",
       "omr": "OMR",
@@ -3217,7 +3227,7 @@
       "subtotal": "{name} net",
       "grandTotal": "All buildings ({count})",
       "empty": "No revenue or expenses in this period.",
-      "footer": "Live data · revenue net of returns − approved/processed expenses",
+      "footer": "Live data · revenue net of returns − approved/processed expenses − commission owed in the period. Don't also enter channel or broker commission as an expense, or it counts twice.",
       "source": "Source: PMS"
     },
     "spendByVendor": {
@@ -3401,6 +3411,26 @@
       "footer": "Live data · maintenance-category expenses (excl. rejected) + units flagged for maintenance",
       "source": "Source: PMS"
     },
+    "commission": {
+      "subtitle": "Commission that became owed in the period · ",
+      "omr": "OMR",
+      "kpiTotal": "Total commission",
+      "kpiChannel": "Channels",
+      "kpiBroker": "Brokers",
+      "kpiNet": "Left after commission",
+      "bookingsCount": "{count, plural, one {# booking} other {# bookings}}",
+      "ofBasis": "of {amount} OMR before VAT",
+      "channelsTitle": "By booking channel",
+      "brokersTitle": "By broker",
+      "channelsCol": "Channel",
+      "brokersCol": "Broker",
+      "colBookings": "Bookings",
+      "colBasis": "Amount before VAT",
+      "colCommission": "Commission",
+      "colNet": "After commission",
+      "empty": "No commission in this period.",
+      "footer": "Live data · counted when it is owed: at check-out, or earlier for brokers on monthly stays. Before VAT, after discounts and returns. A booking with a channel and a broker appears in both tables."
+    },
     "vat": {
       "subtitle": "Output VAT on sales · ",
       "kpiVat": "Output VAT",
@@ -3464,7 +3494,7 @@
       "colCumulative": "Cumulative",
       "grandTotal": "Total",
       "empty": "No activity in this period.",
-      "footer": "Live data · revenue net of returns − approved/processed expenses · occupancy & bookings for the period",
+      "footer": "Live data · revenue net of returns − approved/processed expenses and commission · occupancy & bookings for the period",
       "source": "Source: PMS"
     }
   },
@@ -4377,6 +4407,148 @@
       "closeHint": "Close (Esc)"
     }
   },
+  "commission": {
+    "title": "Commission",
+    "edit": "Edit",
+    "add": "Add",
+    "none": "No commission on this booking.",
+    "channel": "Booking channel",
+    "channelRate": "Channel commission (%)",
+    "broker": "Broker",
+    "noBroker": "No broker",
+    "brokerType": "Broker commission type",
+    "percent": "Percent",
+    "fixed": "Fixed amount per booking",
+    "brokerRate": "Broker commission (%)",
+    "brokerAmount": "Broker commission (OMR)",
+    "basis": "Calculated on {amount} OMR.",
+    "statePayable": "Payable: the guest has checked out.",
+    "stateUpcoming": "Payable when the guest checks out.",
+    "stateNone": "Nothing is owed on this booking.",
+    "rules": "Calculated on the stay before VAT and after any discount. Payable at check-out.",
+    "rulesMonthly": "Calculated on the rent before VAT and after any discount. Channel commission is payable at check-out.",
+    "plan": "Broker is paid",
+    "plans": {
+      "FIRST_MONTH": "Once, from the first month's rent",
+      "MONTHLY": "Every month, from that month's rent",
+      "CHECKOUT": "At check-out, from the whole stay"
+    },
+    "planState": {
+      "FIRST_MONTH": "Broker: paid once from the first month's rent, owed from check-in.",
+      "MONTHLY": "Broker: paid every month, owed when each month's invoice is issued.",
+      "CHECKOUT": "Broker: owed when the guest checks out."
+    },
+    "owedSoFar": "{owed} of {total} OMR owed so far",
+    "save": "Save commission",
+    "saved": "Commission saved",
+    "invalid": "Check the commission amounts and try again.",
+    "failed": "Could not save the commission. Try again."
+  },
+  "brokers": {
+    "title": "Brokers",
+    "subtitle": "People and agencies who bring you bookings, and what you owe them",
+    "new": "New broker",
+    "edit": "Edit broker",
+    "saved": "Broker saved",
+    "searchPlaceholder": "Search by name or phone",
+    "empty": "No brokers here",
+    "emptyDescription": "Add a broker, then pick them when you create a booking.",
+    "inactive": "Inactive",
+    "fixedTerms": "{amount} OMR per booking",
+    "defaultTerms": "Default commission: {terms}",
+    "overpaid": "Paid more than is owed",
+    "tabs": {
+      "active": "Active",
+      "owed": "Balance owed",
+      "inactive": "Inactive",
+      "all": "All"
+    },
+    "cols": {
+      "name": "Broker",
+      "terms": "Commission",
+      "bookings": "Bookings",
+      "upcoming": "Upcoming",
+      "payable": "Earned",
+      "paid": "Paid",
+      "balance": "Balance owed"
+    },
+    "hints": {
+      "balance": "Earned minus paid",
+      "payable": "Commission owed so far",
+      "paid": "All payouts",
+      "upcoming": "Not owed yet"
+    },
+    "form": {
+      "details": "Broker details",
+      "name": "Name",
+      "nameAr": "Name in Arabic",
+      "phone": "Phone",
+      "email": "Email",
+      "commission": "Default commission",
+      "commissionHint": "Filled in when you pick this broker on a booking. You can change it on each booking.",
+      "type": "Commission type",
+      "percent": "Percent of the booking",
+      "fixed": "Fixed amount per booking",
+      "valuePercent": "Commission (%)",
+      "valueFixed": "Commission (OMR)",
+      "bank": "Bank details and notes",
+      "bankAccountName": "Account holder",
+      "bankName": "Bank",
+      "accountNumber": "Account number",
+      "notes": "Notes",
+      "active": "Active (can be picked on new bookings)",
+      "cancel": "Cancel",
+      "save": "Save broker"
+    },
+    "bookings": {
+      "title": "Bookings",
+      "empty": "No bookings for this broker yet.",
+      "booking": "Booking",
+      "dates": "Stay",
+      "basis": "Amount before VAT",
+      "commission": "Commission",
+      "status": "Status",
+      "state": {
+        "payable": "Earned",
+        "upcoming": "Upcoming",
+        "none": "Nothing owed"
+      }
+    },
+    "payouts": {
+      "title": "Payouts",
+      "record": "Record payout",
+      "empty": "No payouts yet.",
+      "recorded": "Payout recorded",
+      "amount": "Amount (OMR)",
+      "owed": "Balance owed: {amount} OMR",
+      "method": "Paid by",
+      "methods": {
+        "BANK_TRANSFER": "Bank transfer",
+        "CASH": "Cash"
+      },
+      "building": "From the cash drawer of",
+      "reference": "Reference (optional)",
+      "cancelled": "Cancelled",
+      "cancel": "Cancel",
+      "cancelTitle": "Cancel payout",
+      "cancelBody": "The amount goes back to the balance owed, and the money movement is removed from the bank or cash drawer.",
+      "cancelDone": "Payout cancelled",
+      "keep": "Keep payout"
+    },
+    "errors": {
+      "forbidden": "You don't have permission to do this.",
+      "nameRequired": "Enter a name with at least 2 characters.",
+      "percentInvalid": "Enter a percent between 0 and 100, with up to 2 decimals.",
+      "amountInvalid": "Enter an amount in OMR, with up to 3 decimals.",
+      "notFound": "This record was not found. Refresh the page.",
+      "buildingRequired": "Choose the building whose cash drawer paid this.",
+      "bankRequired": "Choose the bank account it was paid from.",
+      "overBalance": "The amount is more than the balance owed.",
+      "dayLocked": "That building's cash day is already reconciled and locked.",
+      "matched": "This payout is matched to a bank statement line. Unmatch it first.",
+      "generic": "Something went wrong. Try again."
+    }
+  },
   "vendors": {
     "title": "Vendors",
     "recordsCount": "{count, plural, =0 {No records} one {# record} other {# records}}",
@@ -4500,6 +4672,33 @@
     }
   },
   "settings": {
+    "commissions": {
+      "title": "Commission Settings",
+      "subtitle": "What booking channels and brokers earn, and when brokers are paid",
+      "channelsTitle": "Booking channels",
+      "brokerTitle": "Brokers on monthly stays",
+      "brokerRules": "Filled in when you pick a broker on a monthly booking, and you can change it there. Daily stays use the broker's own commission, paid at check-out. Existing bookings do not change.",
+      "planHints": {
+        "FIRST_MONTH": "The usual arrangement in Oman: one month's rent, paid once. Owed from check-in.",
+        "MONTHLY": "A percent of each month's rent. Owed when that month's invoice is issued.",
+        "CHECKOUT": "A percent of the whole stay. Owed when the guest checks out."
+      },
+      "ratePercent": {
+        "FIRST_MONTH": "Percent of the first month's rent",
+        "MONTHLY": "Percent of each month's rent",
+        "CHECKOUT": "Percent of the whole stay"
+      },
+      "rules": "The percent is filled in on each new booking from that source, and you can change it there. It is calculated on the stay before VAT and after any discount. Existing bookings do not change.",
+      "save": "Save",
+      "savedToast": "Commission settings saved",
+      "brokersHint": "Each broker also has their own commission for daily stays.",
+      "brokersLink": "Manage brokers",
+      "errors": {
+        "unauthorized": "You don't have permission to change these settings.",
+        "rateInvalid": "Enter percents between 0 and 100, with up to 2 decimals.",
+        "generic": "Could not save. Try again."
+      }
+    },
     "vat": {
       "title": "VAT Settings",
       "subtitle": "Charge VAT on stays and show it on tax invoices.",
@@ -5128,6 +5327,10 @@
         "settingsUnits": "Unit Settings",
         "settingsWhatsapp": "WhatsApp Settings",
         "banks": "Bank Accounts",
+        "vendors": "Vendors",
+        "settingsWebsite": "Website Settings",
+        "dataImport": "Data Import",
+        "brokers": "Brokers",
         "expenseCategories": "Expense Categories"
       },
       "levels": {

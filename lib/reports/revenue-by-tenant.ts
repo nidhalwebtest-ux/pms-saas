@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
 import type { RevReport, RevBuilding, RevTxn } from "./revenue-by-building";
 
 /**
@@ -39,7 +39,7 @@ export async function getRevenueByTenant(params: {
       id: true, invoiceNumber: true, issueDate: true, propertyId: true, tenantId: true, reservationId: true,
       tenant: { select: { firstName: true, lastName: true } },
       reservation: { select: { reservationNumber: true } },
-      vatInclusive: true, lineItems: { select: { lineTotal: true, vatAmount: true } },
+      vatInclusive: true, discountAmount: true, lineItems: { select: { lineTotal: true, vatAmount: true } },
     },
   });
 
@@ -76,7 +76,7 @@ export async function getRevenueByTenant(params: {
   // + invoices (one row per invoice under building → tenant)
   for (const inv of invoices) {
     if (!inv.propertyId) continue;
-    const amt = r3(inv.lineItems.reduce((s, li) => s + lineNetOfVat(li, inv.vatInclusive), 0));
+    const amt = r3(invoiceLineRevenue(inv).reduce((s, x) => s + x, 0));
     const b = ensureB(inv.propertyId);
     const guest = nameOf(inv.tenant);
     const tt = ensureT(b, inv.tenantId, guest);

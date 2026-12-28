@@ -53,7 +53,7 @@ interface AvailabilityData {
   remainingMonths?: number;
   isMonthly?: boolean;
   periodEnd: string;
-  fromUnit: { id: string; name: string; rateAmount: number };
+  fromUnit: { id: string; name: string; rateAmount: number; remaining: number; rateUnits: number };
   availableUnits: AvailableUnit[];
 }
 
@@ -124,7 +124,7 @@ export default function MoveUnitModal({
   // Step 6: Pricing option
   const [pricingOption, setPricingOption] = useState<PricingOption>("charge_difference");
 
-  // Custom rate override (OMR/night) — pre-filled with fromUnit rate when availability loads
+  // Optional custom rate (per night or month); blank = the new unit's own price
   const [customRate, setCustomRate] = useState<string>("");
 
   const [submitting, setSubmitting] = useState(false);
@@ -145,8 +145,7 @@ export default function MoveUnitModal({
         return;
       }
       setAvailability(data as AvailabilityData);
-      // Pre-fill custom rate with fromUnit's current rate
-      setCustomRate((data as AvailabilityData).fromUnit.rateAmount.toFixed(3));
+      setCustomRate("");
     } catch {
       setAvailError(t("errors.loadNetwork"));
     } finally {
@@ -165,22 +164,15 @@ export default function MoveUnitModal({
   const toRateAmount = selectedToUnit?.rateAmount ?? 0;
   const remainingNights = availability?.remainingNights ?? 0;
 
-  let newSubtotal = 0;
-  let originalSubtotal = fromRateAmount * remainingNights;
-  let adjustment = 0;
-
-  switch (pricingOption) {
-    case "apply_new_rate":
-    case "charge_difference":
-      newSubtotal = selectedToUnit?.subtotal ?? 0;
-      adjustment = newSubtotal - originalSubtotal;
-      break;
-    case "complimentary":
-    case "keep_original_rate":
-      newSubtotal = fromRateAmount * remainingNights;
-      adjustment = 0;
-      break;
-  }
+  // Both charging options price the rest of the stay on the new unit; the others keep today's price.
+  const charges = pricingOption === "charge_difference" || pricingOption === "apply_new_rate";
+  const customValue = charges ? Number(customRate) || 0 : 0;
+  const originalSubtotal = availability?.fromUnit.remaining ?? 0;
+  const newSubtotal = !charges ? originalSubtotal
+    : customValue > 0 ? Math.round(customValue * (availability?.fromUnit.rateUnits ?? 0) * 1000) / 1000
+    : selectedToUnit?.subtotal ?? 0;
+  const adjustment = Math.round((newSubtotal - originalSubtotal) * 1000) / 1000;
+  const fmtRate = (n: number) => t(isMonthlyReservation ? "ratePerMonth" : "ratePerNight", { amount: n.toFixed(3) });
 
   const showNotes = reason === "Maintenance Issue" || reason === "AC/Plumbing Problem" || reason === "Other";
 
@@ -207,7 +199,7 @@ export default function MoveUnitModal({
           reason,
           notes: notes || undefined,
           pricingOption,
-          customRate: customRate && Number(customRate) > 0 ? Number(customRate) : undefined,
+          customRate: customValue > 0 ? customValue : undefined,
         }),
       });
       const data = await res.json();
@@ -215,7 +207,10 @@ export default function MoveUnitModal({
         toast.error(data.error ?? t("errors.moveFailed"));
         return;
       }
-      toast.success(t("success.moved", { from: data.fromUnit, to: data.toUnit }));
+      toast.success(data.invoiceNumber
+        ? t("success.movedBilled", { from: data.fromUnit, to: data.toUnit, amount: fmtOMR(data.billed), invoice: data.invoiceNumber })
+        : t("success.moved", { from: data.fromUnit, to: data.toUnit }));
+      if (data.notCredited > 0) toast.warning(t("notCredited", { amount: fmtOMR(data.notCredited) }));
       onSuccess();
     } catch {
       toast.error(t("errors.network"));
@@ -500,7 +495,7 @@ export default function MoveUnitModal({
                     <span>{t("originalRemainingStay")}</span>
                     <span className="ltr-numbers">{fmtOMR(originalSubtotal)}</span>
                   </div>
-                  {pricingOption !== "complimentary" && pricingOption !== "keep_original_rate" && adjustment !== 0 && (
+                  {adjustment !== 0 && (
                     <div className={`flex justify-between ${adjustment > 0 ? "text-red-600" : "text-green-600"}`}>
                       <span>{adjustment > 0 ? t("additionalCharge") : t("reduction")}</span>
                       <span className="ltr-numbers">{adjustment > 0 ? "+" : ""}{fmtOMR(adjustment)}</span>
@@ -513,26 +508,6 @@ export default function MoveUnitModal({
                 </div>
               </div>
 
-              {/* Custom rate input */}
-              <div className="flex items-center gap-3 p-3 bg-blue-50 border border-blue-200 rounded-xl">
-                <label className="text-sm text-gray-700 shrink-0 font-medium">
-                  {isMonthlyReservation ? t("rateForNewUnitMonthly") : t("rateForNewUnit")}
-                </label>
-                <input
-                  type="number"
-                  step="0.001"
-                  min="0"
-                  value={customRate}
-                  onChange={(e) => setCustomRate(e.target.value)}
-                  className="w-32 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 bg-white text-gray-900 ltr-numbers"
-                />
-                {customRate && Number(customRate) > 0 && (
-                  <span className="text-xs text-blue-700 font-medium ltr-numbers">
-                    {t("total", { amount: fmtOMR(Number(customRate) * remainingNights) })}
-                  </span>
-                )}
-              </div>
-
               {/* Pricing options */}
               <div>
                 <h3 className="text-sm font-semibold text-gray-700 mb-2">{t("pricingOption")}</h3>
@@ -543,8 +518,7 @@ export default function MoveUnitModal({
                         value: "charge_difference" as PricingOption,
                         label: t("options.chargeDifference.label"),
                         desc: t("options.chargeDifference.desc", {
-                          diff: (toRateAmount - fromRateAmount).toFixed(3),
-                          nights: remainingNights,
+                          amount: fmtOMR(adjustment),
                         }),
                       },
                       {
@@ -555,12 +529,12 @@ export default function MoveUnitModal({
                       {
                         value: "apply_new_rate" as PricingOption,
                         label: t("options.applyNewRate.label"),
-                        desc: t("options.applyNewRate.desc", { rate: toRateAmount.toFixed(3) }),
+                        desc: t("options.applyNewRate.desc", { rate: fmtRate(charges && customValue > 0 ? customValue : toRateAmount) }),
                       },
                       {
                         value: "keep_original_rate" as PricingOption,
                         label: t("options.keepOriginalRate.label"),
-                        desc: t("options.keepOriginalRate.desc", { rate: fromRateAmount.toFixed(3) }),
+                        desc: t("options.keepOriginalRate.desc", { rate: fmtRate(fromRateAmount) }),
                       },
                     ] as const
                   ).map((opt) => (
@@ -588,6 +562,31 @@ export default function MoveUnitModal({
                   ))}
                 </div>
               </div>
+
+              {/* Custom rate input */}
+              {charges && <div className="flex flex-wrap items-center gap-3 p-3 bg-blue-50 border border-blue-200 rounded-xl">
+                <label className="text-sm text-gray-700 shrink-0 font-medium">
+                  {isMonthlyReservation ? t("rateForNewUnitMonthly") : t("rateForNewUnit")}
+                </label>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  value={customRate}
+                  placeholder={toRateAmount.toFixed(3)}
+                  onChange={(e) => setCustomRate(e.target.value)}
+                  className="w-32 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 bg-white text-gray-900 ltr-numbers"
+                />
+                {customValue > 0 && (
+                  <span className="text-xs text-blue-700 font-medium ltr-numbers">
+                    {t("total", { amount: fmtOMR(newSubtotal) })}
+                  </span>
+                )}
+              </div>}
+
+              {adjustment !== 0 && (
+                <p className="text-xs text-gray-500">{t(adjustment > 0 ? "billingHint" : "billingHintLower")}</p>
+              )}
 
               {/* Confirm */}
               <Button

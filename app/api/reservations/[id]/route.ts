@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { getDisplayStatus, type StoredStatus } from "@/lib/reservation-status";
 import { calculateNights, calculateGrandTotal } from "@/lib/reservation-engine";
 import { loadUnitVat } from "@/lib/vat-server";
+import { CommissionInputError, reservationCommission, resolveCommissionTerms } from "@/lib/commission-server";
 import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict";
 import { computeUnitPricings, findMonthlyBlock } from "@/lib/reservation-pricing";
 
@@ -69,6 +70,8 @@ export async function GET(
           dueDate: true,
           periodStart: true,
           periodEnd: true,
+          issueDate: true, discountAmount: true, vatInclusive: true,
+          lineItems: { select: { category: true, lineTotal: true, vatAmount: true } },
         },
       },
       activities: {
@@ -87,6 +90,7 @@ export async function GET(
         },
       },
       createdBy: { select: { firstName: true, lastName: true } },
+      broker:    { select: { id: true, name: true, nameAr: true } },
     },
   });
 
@@ -218,6 +222,7 @@ export async function GET(
     discountAmount: Number(r.discountAmount).toFixed(3),
     taxAmount: Number(r.taxAmount).toFixed(3),
     vatInclusive: r.vatInclusive,
+    commission: { ...reservationCommission(r), brokerInfo: r.broker },
     grandTotal: grandTotal.toFixed(3),
     amountPaid: amountPaid.toFixed(3),
     balanceDue: Math.max(0, grandTotal + chargesTotal - amountPaid).toFixed(3),
@@ -376,6 +381,7 @@ export async function PUT(
     notes,
     discountAmount: discountRaw = 0,
     unitOverrides = [] as { unitId: string; rateAmount: number }[],
+    commission,
   } = body;
 
   // ── Validation (mirrors POST) ─────────────────────────────────────────────
@@ -431,6 +437,18 @@ export async function PUT(
     rates: unitPricings.map((u) => vat.rateOf(u.unitId)), inclusive: vat.inclusive,
   });
 
+  // Callers that don't send commission leave the booking's terms untouched.
+  let commissionData = {};
+  if (commission) {
+    try {
+      commissionData = await resolveCommissionTerms(actor.organizationId!, source ?? "walk_in", rt, commission);
+    } catch (err) {
+      if (err instanceof CommissionInputError)
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      throw err;
+    }
+  }
+
   try {
     const updated = await prisma.$transaction(
       async (tx) => {
@@ -449,6 +467,7 @@ export async function PUT(
             endDate,
             rateType:       rt,
             source:         source ?? "walk_in",
+            ...commissionData,
             notes:          notes ?? null,
             frequency:      rt === "monthly" ? "MONTHLY" : "DAILY",
             totalNights,

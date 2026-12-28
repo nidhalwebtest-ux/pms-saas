@@ -65,7 +65,7 @@ function FilterControl({
   );
 }
 
-type SortKey = "net" | "revenue" | "expenses" | "margin";
+type SortKey = "net" | "revenue" | "expenses" | "commission" | "margin";
 
 export default function PnlByBuilding({ data, properties, preset, rangeText, fromDate, toDate, selectedPropertyId }: Props) {
   const router = useRouter();
@@ -107,10 +107,10 @@ export default function PnlByBuilding({ data, properties, preset, rangeText, fro
   const allOpen = expanded.size >= data.buildings.length && data.buildings.length > 0;
 
   function exportXlsx() {
-    const rows = [["Building", "Revenue", "Expenses", "Net profit", "Margin %"]];
-    for (const b of sortedBuildings) rows.push([b.name, b.revenue.toFixed(3), b.expenses.toFixed(3), b.net.toFixed(3), b.margin === null ? "" : String(Math.round(b.margin * 100))]);
+    const rows = [["Building", "Revenue", "Expenses", "Commission", "Net profit", "Margin %"]];
+    for (const b of sortedBuildings) rows.push([b.name, b.revenue.toFixed(3), b.expenses.toFixed(3), b.commission.toFixed(3), b.net.toFixed(3), b.margin === null ? "" : String(Math.round(b.margin * 100))]);
     rows.push([]);
-    rows.push(["Total", k.revenue.toFixed(3), k.expenses.toFixed(3), k.net.toFixed(3), k.margin === null ? "" : String(Math.round(k.margin * 100))]);
+    rows.push(["Total", k.revenue.toFixed(3), k.expenses.toFixed(3), k.commission.toFixed(3), k.net.toFixed(3), k.margin === null ? "" : String(Math.round(k.margin * 100))]);
     void downloadXlsx(rows, `pnl-by-building-${fromDate}_${toDate}`);
   }
 
@@ -196,6 +196,7 @@ export default function PnlByBuilding({ data, properties, preset, rangeText, fro
         <div className="kpi-card is-warning">
           <div className="kpi-label">{tp("kpiExpenses")}</div>
           <div className="kpi-value" style={{ color: k.expenses > 0 ? "var(--error-600)" : undefined }}>{pending ? <Skel w={70} h={22} /> : <>−{fmt0(k.expenses)}<span className="unit">{tp("omr")}</span></>}</div>
+          {k.commission > 0 && <div className="kpi-sub">{tp("commissionSub", { amount: fmt0(k.commission) })}</div>}
         </div>
         <div className="kpi-card">
           <div className="kpi-label">{tp("kpiMargin")}</div>
@@ -227,6 +228,7 @@ export default function PnlByBuilding({ data, properties, preset, rangeText, fro
                 <th>{tp("colName")}</th>
                 <Th k="revenue" label={tp("colRevenue")} />
                 <Th k="expenses" label={tp("colExpenses")} />
+                <Th k="commission" label={tp("colCommission")} />
                 <Th k="net" label={tp("colNet")} />
                 <Th k="margin" label={tp("colMargin")} />
               </tr>
@@ -234,10 +236,10 @@ export default function PnlByBuilding({ data, properties, preset, rangeText, fro
             <tbody>
               {pending ? (
                 Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i}><td><Skel w={160} /></td>{[0, 1, 2, 3].map((j) => <td key={j} className="num"><Skel w={56} /></td>)}</tr>
+                  <tr key={i}><td><Skel w={160} /></td>{[0, 1, 2, 3, 4].map((j) => <td key={j} className="num"><Skel w={56} /></td>)}</tr>
                 ))
               ) : data.buildings.length === 0 ? (
-                <tr><td colSpan={5} style={{ padding: "40px", textAlign: "center", color: "var(--gray-500)" }}>{tp("empty")}</td></tr>
+                <tr><td colSpan={6} style={{ padding: "40px", textAlign: "center", color: "var(--gray-500)" }}>{tp("empty")}</td></tr>
               ) : (
                 <>
                   {sortedBuildings.map((b) => (
@@ -247,6 +249,7 @@ export default function PnlByBuilding({ data, properties, preset, rangeText, fro
                     <td>{tp("grandTotal", { count: k.buildingCount })}</td>
                     <td className="num">{fmt0(k.revenue)}</td>
                     <td className="num" style={{ color: k.expenses > 0 ? "var(--error-600)" : undefined }}>{k.expenses > 0 ? `−${fmt0(k.expenses)}` : "—"}</td>
+                    <td className="num" style={{ color: k.commission > 0 ? "var(--error-600)" : undefined }}>{k.commission > 0 ? `−${fmt0(k.commission)}` : "—"}</td>
                     <td className="num" style={{ color: k.net > 0 ? "var(--success-600)" : k.net < 0 ? "var(--error-600)" : undefined }}>{k.net > 0 ? "+" : ""}{fmt0(k.net)}</td>
                     <td className="num">{pctSigned(k.margin)}</td>
                   </tr>
@@ -278,6 +281,7 @@ function BuildingRows({ b, open, toggle, isAr, tp }: {
         </td>
         <td className="num">{fmt0(b.revenue)}</td>
         <td className="num" style={{ color: b.expenses > 0 ? "var(--error-600)" : "var(--gray-300)" }}>{b.expenses > 0 ? `−${fmt0(b.expenses)}` : "—"}</td>
+        <td className="num" style={{ color: b.commission > 0 ? "var(--error-600)" : undefined }}>{b.commission > 0 ? `−${fmt0(b.commission)}` : "—"}</td>
         <td className="num" style={{ fontWeight: 600, color: b.net > 0 ? "var(--success-600)" : b.net < 0 ? "var(--error-600)" : undefined }}>{b.net > 0 ? "+" : ""}{fmt0(b.net)}</td>
         <td className="num" style={{ color: (b.margin ?? 0) > 0 ? "var(--success-600)" : (b.margin ?? 0) < 0 ? "var(--error-600)" : undefined }}>{pctSigned(b.margin)}</td>
       </tr>
@@ -285,6 +289,7 @@ function BuildingRows({ b, open, toggle, isAr, tp }: {
         <tr className="lvl-2">
           <td><span className="row-leaf" /><span className="badge b-paid" style={{ marginInlineEnd: 8 }}><span className="dot" />{tp("revenueLine")}</span></td>
           <td className="num" style={{ color: "var(--success-600)" }}>{fmt3(b.revenue)}</td>
+          <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
           <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
           <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
           <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
@@ -301,6 +306,7 @@ function BuildingRows({ b, open, toggle, isAr, tp }: {
           <td className="num" style={{ color: "var(--error-600)" }}>−{fmt3(c.amount)}</td>
           <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
           <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
+          <td className="num"><span style={{ color: "var(--gray-300)" }}>—</span></td>
         </tr>
       ))}
       {open && hasKids && (
@@ -308,6 +314,7 @@ function BuildingRows({ b, open, toggle, isAr, tp }: {
           <td>{tp("subtotal", { name: b.name })}</td>
           <td className="num">{fmt3(b.revenue)}</td>
           <td className="num" style={{ color: b.expenses > 0 ? "var(--error-600)" : undefined }}>{b.expenses > 0 ? `−${fmt3(b.expenses)}` : "—"}</td>
+          <td className="num" style={{ color: b.commission > 0 ? "var(--error-600)" : undefined }}>{b.commission > 0 ? `−${fmt3(b.commission)}` : "—"}</td>
           <td className="num" style={{ color: b.net > 0 ? "var(--success-600)" : b.net < 0 ? "var(--error-600)" : undefined }}>{b.net > 0 ? "+" : ""}{fmt3(b.net)}</td>
           <td className="num">{pctSigned(b.margin)}</td>
         </tr>

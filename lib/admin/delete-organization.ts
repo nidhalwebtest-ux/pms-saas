@@ -39,6 +39,7 @@ export async function deleteOrganizationData(
       // ── Bank / cashier reconciliation ─────────────────────────────────────
       db.bankStatementLine.deleteMany({ where: org }),
       db.bankTransaction.deleteMany({ where: org }),
+      db.brokerPayout.deleteMany({ where: org }),
 
       // ── Money: allocations → payments → returns → invoices ────────────────
       db.paymentAllocation.deleteMany({ where: org }),
@@ -62,6 +63,8 @@ export async function deleteOrganizationData(
 
       // ── Setup data ────────────────────────────────────────────────────────
       db.vendor.deleteMany({ where: org }),
+      db.broker.deleteMany({ where: org }),
+      db.channelCommission.deleteMany({ where: org }),
       db.expenseCat.deleteMany({ where: org }),
       db.bankAccount.deleteMany({ where: org }),
       db.importJob.deleteMany({ where: org }), // rows cascade

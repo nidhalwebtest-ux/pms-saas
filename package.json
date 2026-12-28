@@ -13,6 +13,8 @@
     "test:pricing": "tsx --test lib/saas-pricing.test.ts",
     "verify:integrity": "tsx --env-file=.env scripts/verify-data-integrity.ts",
     "test:vat": "tsx --test lib/vat.test.ts",
+    "test:commission": "tsx --test lib/commission.test.ts",
+    "test:unit-move": "tsx --test lib/unit-move.test.ts",
     "test:subscription": "tsx --test lib/subscription.test.ts",
     "test:unit-prices": "TZ=UTC tsx --test lib/unit-prices.test.ts",
     "test:blog": "tsx --test lib/blog/seo.test.ts"

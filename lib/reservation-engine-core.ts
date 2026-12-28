@@ -5,6 +5,7 @@ import { getUnitConflict, type ConflictDetail } from "@/lib/reservation-conflict
 import { computeUnitPricings, findMonthlyBlock, type UnitOverride } from "@/lib/reservation-pricing";
 import { generateReservationNumber } from "@/lib/reservation-number";
 import { loadUnitVat } from "@/lib/vat-server";
+import { resolveCommissionTerms, type CommissionInput } from "@/lib/commission-server";
 import { generateInvoicesForReservation } from "@/lib/invoice-engine";
 
 /* ============================================================================
@@ -41,6 +42,8 @@ export interface CreateReservationInput {
   notes?: string | null;
   discountAmount?: number;
   unitOverrides?: UnitOverride[];
+  /** Omit to apply the source's default channel commission and no broker. */
+  commission?: CommissionInput | null;
 }
 
 /**
@@ -76,6 +79,9 @@ export async function createReservationCore(
     rates: unitPricings.map((u) => vat.rateOf(u.unitId)), inclusive: vat.inclusive,
   });
 
+  const source = input.source ?? "walk_in";
+  const commission = await resolveCommissionTerms(organizationId, source, rateType, input.commission);
+
   const orgInvoiceSettings = await prisma.organization.findUnique({
     where: { id: organizationId },
     select: { dailyInvoiceTiming: true, monthlyInvoiceTiming: true },
@@ -101,7 +107,8 @@ export async function createReservationCore(
           endDate,
           status: "PENDING",
           rateType,
-          source: input.source ?? "walk_in",
+          source,
+          ...commission,
           notes: input.notes ?? null,
           frequency: rateType === "monthly" ? "MONTHLY" : "DAILY",
           totalNights,

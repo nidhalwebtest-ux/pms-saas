@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
 
 /**
  * Revenue Trend — net revenue bucketed over time (day / week / month).
@@ -89,7 +89,7 @@ export async function getRevenueTrend(params: {
       periodStart: { gte: rangeFrom, lt: rangeToExclusive },
       ...(propertyId ? { propertyId } : {}),
     },
-    select: { periodStart: true, vatInclusive: true, lineItems: { select: { lineTotal: true, vatAmount: true } } },
+    select: { periodStart: true, vatInclusive: true, discountAmount: true, lineItems: { select: { lineTotal: true, vatAmount: true } } },
   });
 
   // Returns are matched to their linked invoice's period, not filtered by
@@ -125,7 +125,7 @@ export async function getRevenueTrend(params: {
     if (!i.periodStart) continue;
     const bi = findBucket(i.periodStart.getTime());
     if (bi < 0) continue;
-    inv[bi] = r3(inv[bi] + i.lineItems.reduce((s, li) => s + lineNetOfVat(li, i.vatInclusive), 0));
+    inv[bi] = r3(inv[bi] + invoiceLineRevenue(i).reduce((s, x) => s + x, 0));
     txc[bi]++;
   }
   for (const r of returns) {

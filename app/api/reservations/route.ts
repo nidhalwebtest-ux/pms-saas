@@ -9,6 +9,7 @@ import {
   type StoredStatus,
 } from "@/lib/reservation-status";
 import { createReservationCore, MonthlyBlockedError, DoubleBookingError } from "@/lib/reservation-engine-core";
+import { CommissionInputError } from "@/lib/commission-server";
 
 // ── GET /api/reservations ─────────────────────────────────────────────────────
 
@@ -153,6 +154,7 @@ export async function POST(req: NextRequest) {
     discountAmount: discountRaw = 0,
     // Custom rate overrides: [{unitId, rateAmount}]
     unitOverrides = [] as { unitId: string; rateAmount: number }[],
+    commission,
   } = body;
 
   // ── Basic validation ──────────────────────────────────────────────────────
@@ -214,6 +216,7 @@ export async function POST(req: NextRequest) {
         notes,
         discountAmount: discountRaw,
         unitOverrides,
+        commission,
       },
       actor.organizationId!,
       actor.id,
@@ -223,6 +226,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ reservation }, { status: 201 });
   } catch (err: unknown) {
+    if (err instanceof CommissionInputError)
+      return NextResponse.json({ error: err.message }, { status: 400 });
     if (err instanceof MonthlyBlockedError) {
       const unitName = unitRecords.find((u) => u.id === err.unitId)?.name ?? "this unit";
       return NextResponse.json(

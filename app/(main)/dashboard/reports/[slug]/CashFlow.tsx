@@ -97,10 +97,10 @@ export default function CashFlow({ data, properties, preset, rangeText, fromDate
   };
 
   function exportXlsx() {
-    const rows = [["Period start", "Period end", "Cash in", "Expenses", "Refunds", "Net", "Cumulative"]];
-    for (const b of data.buckets) rows.push([b.start.slice(0, 10), b.end.slice(0, 10), b.inflows.toFixed(3), b.expenses.toFixed(3), b.refunds.toFixed(3), b.net.toFixed(3), b.cumulative.toFixed(3)]);
+    const rows = [["Period start", "Period end", "Cash in", "Expenses", "Refunds", "Broker payouts", "Net", "Cumulative"]];
+    for (const b of data.buckets) rows.push([b.start.slice(0, 10), b.end.slice(0, 10), b.inflows.toFixed(3), b.expenses.toFixed(3), b.refunds.toFixed(3), b.payouts.toFixed(3), b.net.toFixed(3), b.cumulative.toFixed(3)]);
     rows.push([]);
-    rows.push(["Total", "", k.inflows.toFixed(3), k.expenses.toFixed(3), k.refunds.toFixed(3), k.net.toFixed(3), ""]);
+    rows.push(["Total", "", k.inflows.toFixed(3), k.expenses.toFixed(3), k.refunds.toFixed(3), k.payouts.toFixed(3), k.net.toFixed(3), ""]);
     void downloadXlsx(rows, `cash-flow-${fromDate}_${toDate}`);
   }
 
@@ -206,7 +206,7 @@ export default function CashFlow({ data, properties, preset, rangeText, fromDate
         <div className="kpi-card is-warning">
           <div className="kpi-label">{tc("kpiOut")}</div>
           <div className="kpi-value" style={{ color: k.outflows > 0 ? "var(--error-600)" : undefined }}>{pending ? <Skel w={70} h={22} /> : <>−{fmt0(k.outflows)}<span className="unit">{tc("omr")}</span></>}</div>
-          <div className="kpi-sub">{tc("outSplit", { expenses: fmt0(k.expenses), refunds: fmt0(k.refunds) })}</div>
+          <div className="kpi-sub">{tc("outSplit", { expenses: fmt0(k.expenses), refunds: fmt0(k.refunds), payouts: fmt0(k.payouts) })}</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">{tc("kpiPeak")}</div>
@@ -279,6 +279,7 @@ export default function CashFlow({ data, properties, preset, rangeText, fromDate
                 <th className="num">{tc("colIn")}</th>
                 <th className="num">{tc("colExpenses")}</th>
                 <th className="num">{tc("colRefunds")}</th>
+                <th className="num">{tc("colPayouts")}</th>
                 <th className="num">{tc("colNet")}</th>
                 <th className="num">{tc("colRunning")}</th>
               </tr>
@@ -286,10 +287,10 @@ export default function CashFlow({ data, properties, preset, rangeText, fromDate
             <tbody>
               {pending ? (
                 Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i}><td><Skel w={110} /></td>{[0, 1, 2, 3, 4].map((j) => <td key={j} className="num"><Skel w={52} /></td>)}</tr>
+                  <tr key={i}><td><Skel w={110} /></td>{[0, 1, 2, 3, 4, 5].map((j) => <td key={j} className="num"><Skel w={52} /></td>)}</tr>
                 ))
               ) : data.buckets.length === 0 ? (
-                <tr><td colSpan={6} style={{ padding: "40px", textAlign: "center", color: "var(--gray-500)" }}>{tc("empty")}</td></tr>
+                <tr><td colSpan={7} style={{ padding: "40px", textAlign: "center", color: "var(--gray-500)" }}>{tc("empty")}</td></tr>
               ) : (
                 <>
                   {data.buckets.map((b) => (
@@ -298,6 +299,7 @@ export default function CashFlow({ data, properties, preset, rangeText, fromDate
                       <td className="num" style={{ color: b.inflows > 0 ? "var(--success-600)" : "var(--gray-400)" }}>{b.inflows > 0 ? fmt3(b.inflows) : "—"}</td>
                       <td className="num" style={{ color: b.expenses > 0 ? "var(--error-600)" : "var(--gray-300)" }}>{b.expenses > 0 ? `−${fmt3(b.expenses)}` : "—"}</td>
                       <td className="num" style={{ color: b.refunds > 0 ? "var(--error-600)" : "var(--gray-300)" }}>{b.refunds > 0 ? `−${fmt3(b.refunds)}` : "—"}</td>
+                      <td className="num" style={{ color: b.payouts > 0 ? "var(--error-600)" : undefined }}>{b.payouts > 0 ? `−${fmt3(b.payouts)}` : "—"}</td>
                       <td className="num" style={{ fontWeight: 600, color: b.net > 0 ? "var(--success-600)" : b.net < 0 ? "var(--error-600)" : undefined }}>{b.net > 0 ? "+" : ""}{fmt3(b.net)}</td>
                       <td className="num dim">{fmt3(b.cumulative)}</td>
                     </tr>
@@ -307,6 +309,7 @@ export default function CashFlow({ data, properties, preset, rangeText, fromDate
                     <td className="num">{fmt3(k.inflows)}</td>
                     <td className="num" style={{ color: k.expenses > 0 ? "var(--error-600)" : undefined }}>{k.expenses > 0 ? `−${fmt3(k.expenses)}` : "—"}</td>
                     <td className="num" style={{ color: k.refunds > 0 ? "var(--error-600)" : undefined }}>{k.refunds > 0 ? `−${fmt3(k.refunds)}` : "—"}</td>
+                    <td className="num" style={{ color: k.payouts > 0 ? "var(--error-600)" : undefined }}>{k.payouts > 0 ? `−${fmt3(k.payouts)}` : "—"}</td>
                     <td className="num" style={{ color: k.net > 0 ? "var(--success-600)" : k.net < 0 ? "var(--error-600)" : undefined }}>{k.net > 0 ? "+" : ""}{fmt3(k.net)}</td>
                     <td className="num">—</td>
                   </tr>

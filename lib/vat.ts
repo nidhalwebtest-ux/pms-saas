@@ -98,6 +98,21 @@ export function lineNetOfVat(
   return toOMR(inclusive ? total - toBaisa(Number(line.vatAmount)) : total);
 }
 
+/**
+ * Revenue of each invoice line excluding VAT and after the invoice discount,
+ * which is shared over the lines exactly as computeVat shares it. The lines sum
+ * to the invoice total excluding VAT.
+ */
+export function invoiceLineRevenue(invoice: {
+  discountAmount: unknown;
+  vatInclusive: boolean;
+  lineItems: { lineTotal: unknown; vatAmount: unknown }[];
+}): number[] {
+  const shares = spreadDiscount(invoice.lineItems.map((l) => Number(l.lineTotal)), Number(invoice.discountAmount));
+  return invoice.lineItems.map((l, i) =>
+    toOMR(toBaisa(lineNetOfVat(l, invoice.vatInclusive)) - toBaisa(shares[i])));
+}
+
 export function computeVat(
   lines: VatLineInput[],
   discountAmount: number,

@@ -38,8 +38,11 @@ async function makeOrg(tag: string) {
   const tenant = await db.tenant.create({
     data: { organizationId, firstName: "T", lastName: tag, phone: "+96890000000", createdById: user.id },
   });
+  const broker = await db.broker.create({ data: { organizationId, name: `Broker ${tag}` } });
+  await db.channelCommission.create({ data: { organizationId, source: "airbnb", rate: $("15") } });
   const reservation = await db.reservation.create({
     data: {
+      brokerId: broker.id,
       organizationId, tenantId: tenant.id, unitId: unit.id, createdById: user.id,
       startDate: D("2026-01-01"), endDate: D("2026-01-05"), amount: $("80"),
     },
@@ -97,6 +100,12 @@ async function makeOrg(tag: string) {
   });
   await db.bankTransaction.create({
     data: { organizationId, bankAccountId: bank.id, type: "TRANSFER_OUT", amount: $("10"), date: D("2026-01-02"), expenseId: expense.id },
+  });
+  const payout = await db.brokerPayout.create({
+    data: { organizationId, brokerId: broker.id, amount: $("5"), date: D("2026-01-06"), method: "BANK_TRANSFER", bankAccountId: bank.id },
+  });
+  await db.bankTransaction.create({
+    data: { organizationId, bankAccountId: bank.id, type: "EXPENSE_OUT", amount: $("-5"), date: D("2026-01-06"), brokerPayoutId: payout.id },
   });
   await db.bankStatementLine.create({
     data: { organizationId, bankAccountId: bank.id, date: D("2026-01-02"), amount: $("50"), matchedTxnId: txn.id },

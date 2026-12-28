@@ -275,6 +275,9 @@ model Organization {
   /// Long-stay discounts for daily stays: [{ "minNights": 7, "percent": 5 }, …]
   /// — the highest tier the stay reaches applies.
   longStayDiscounts  Json     @default("[]")
+  /// Default broker terms on monthly stays, copied onto each booking.
+  brokerMonthlyPlan  BrokerPayPlan @default(FIRST_MONTH)
+  brokerMonthlyRate  Decimal       @default(100) @db.Decimal(5, 2) // percent
 
   /// Demo sandbox orgs (binaya.app "Demo Tour"). Seeded, fully-featured,
   /// self-contained orgs created for a visitor from just a name + WhatsApp
@@ -296,6 +299,9 @@ model Organization {
   expenseCategories  ExpenseCat[]
   expenses           Expense[]
   vendors            Vendor[]
+  brokers            Broker[]
+  brokerPayouts      BrokerPayout[]
+  channelCommissions ChannelCommission[]
   reservations       Reservation[]
   bankAccounts       BankAccount[]
   cashierSessions    CashierSession[]
@@ -610,6 +616,14 @@ model Reservation {
 
   rateType          String   @default("daily")
   source            String   @default("walk_in")
+  /// Commission TERMS agreed for this booking. Amounts are never stored: they are
+  /// calculated from the booking's current net amount (lib/commission.ts).
+  channelCommissionRate Decimal        @default(0) @db.Decimal(5, 2) // percent
+  brokerId              String?
+  broker                Broker?        @relation(fields: [brokerId], references: [id])
+  brokerCommissionType  CommissionType @default(PERCENT)
+  brokerCommissionValue Decimal        @default(0) @db.Decimal(10, 3) // percent, or OMR when FIXED
+  brokerPayPlan         BrokerPayPlan  @default(CHECKOUT) // monthly stays only; daily = CHECKOUT
   notes             String?
   cancelledReason   String?
   cancelledAt       DateTime?
@@ -652,6 +666,7 @@ model Reservation {
   // bites real numbers within an org.
   @@unique([organizationId, reservationNumber])
   @@index([organizationId, createdAt])
+  @@index([brokerId])
 }
 
 model ReservationUnit {
@@ -989,6 +1004,98 @@ model ExpenseCat {
   @@index([organizationId])
 }
 
+// ── Commissions ──────────────────────────────────────────────────────────────
+
+enum CommissionType {
+  PERCENT
+  FIXED // OMR per booking
+}
+
+/// How a broker earns commission on a monthly stay.
+enum BrokerPayPlan {
+  FIRST_MONTH // once, from the first month's rent; owed from check-in
+  MONTHLY     // from each month's rent; owed when that month's invoice is issued
+  CHECKOUT    // from the whole stay; owed at check-out
+}
+
+/// Default commission percent per booking source (Reservation.source), copied
+/// onto each new booking.
+model ChannelCommission {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  source String
+  rate   Decimal @db.Decimal(5, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, source])
+}
+
+/// A person or agency paid commission for bringing bookings. The balance owed is
+/// calculated: commission on checked-out bookings − payouts not cancelled.
+model Broker {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name   String
+  nameAr String?
+  phone  String?
+  email  String?
+  notes  String?
+
+  // Default terms, copied onto each booking (editable there).
+  commissionType  CommissionType @default(PERCENT)
+  commissionValue Decimal        @default(0) @db.Decimal(10, 3)
+
+  // Plain reference text for transfers, like Vendor.
+  bankAccountName String?
+  bankName        String?
+  accountNumber   String?
+
+  isActive Boolean @default(true)
+
+  reservations Reservation[]
+  payouts      BrokerPayout[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+model BrokerPayout {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  brokerId String
+  broker   Broker @relation(fields: [brokerId], references: [id])
+
+  amount        Decimal  @db.Decimal(10, 3)
+  date          DateTime
+  method        String // "CASH" | "BANK_TRANSFER"
+  bankAccountId String? // the account it was paid from (bank transfer)
+  propertyId    String? // the building whose cash drawer paid it (cash)
+  reference     String?
+  notes         String?
+
+  createdById   String?
+  cancelledAt   DateTime?
+  cancelledById String?
+
+  ledgerEntry BankTransaction?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, date])
+  @@index([brokerId])
+}
+
 /// Suppliers/contractors paid via Expenses. Purely a "who did we pay"
 /// reference — no portal, no work orders (see CLAUDE.md Demo Tour spec's
 /// sibling feature, Landlords, for building-ownership payouts).
@@ -1109,6 +1216,8 @@ model BankTransaction {
   payment        Payment?     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   expenseId      String?      @unique
   expense        Expense?     @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  brokerPayoutId   String?       @unique
+  brokerPayout     BrokerPayout? @relation(fields: [brokerPayoutId], references: [id], onDelete: Cascade)
   cashierSessionId String?    // DEPOSIT_IN rows from a cashier reconciliation
   // Groups the two legs of a cash deposit (drawer TRANSFER_OUT + bank DEPOSIT_IN).
   transferGroupId String?

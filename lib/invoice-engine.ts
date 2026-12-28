@@ -33,6 +33,7 @@ import {
 } from "@/lib/reservation-engine";
 import { computeVat, serviceVatRate, spreadDiscount } from "@/lib/vat";
 import { loadVatOrg, recalcInvoiceTotals } from "@/lib/vat-server";
+import { cycleRentFrom } from "@/lib/unit-move";
 import { Prisma } from "@prisma/client";
 import { InvoiceStatus, InvoiceType, LineItemCategory, RateType, RateSource } from "@prisma/client";
 
@@ -73,6 +74,8 @@ export interface UnitInfo {
   subtotal?:          number;       // persisted at booking
   vatRate:            number;       // VAT percent snapshotted at booking (0 = none)
   pricingSegments?:   PersistedSegment[] | null; // persisted snapshot (QA #28)
+  movedIn?:           Date | null;  // first day on this unit, after a move
+  movedOut?:          Date | null;  // first day no longer on this unit
 }
 
 export interface GenerateInvoicesResult {
@@ -350,7 +353,8 @@ export const buildCalendarMonthPeriods = buildBillingCyclePeriods;
  * Return a normalised list of units for a reservation, supporting both the
  * legacy single-unit (unitId FK) and multi-unit (reservationUnits) patterns.
  *
- * Units marked isMovedOut=true in the junction table are excluded.
+ * Units marked isMovedOut=true in the junction table are excluded, unless
+ * `withMoved` is set: billing the whole stay needs the nights spent there.
  */
 export function getReservationUnitInfos(reservation: {
   unitId?:            string | null;
@@ -370,12 +374,14 @@ export function getReservationUnitInfos(reservation: {
     vatRate?:           number | { toNumber(): number };
     pricingSegments?:   unknown;
     isMovedOut?:        boolean;
+    effectiveCheckIn?:  Date | null;
+    effectiveCheckOut?: Date | null;
     unit?: {
       id:       string;
       property?: { id: string } | null;
     } | null;
   }[];
-}): UnitInfo[] {
+}, withMoved = false): UnitInfo[] {
   const infos: UnitInfo[] = [];
   const num = (v: number | { toNumber(): number } | undefined): number | undefined =>
     v == null ? undefined : (typeof v === "object" ? v.toNumber() : v);
@@ -386,7 +392,18 @@ export function getReservationUnitInfos(reservation: {
     reservation.reservationUnits.length > 0
   ) {
     for (const ru of reservation.reservationUnits) {
-      if (ru.isMovedOut) continue;
+      if (ru.isMovedOut && !withMoved) continue;
+      const movedIn  = withMoved && ru.effectiveCheckIn ? toDay(ru.effectiveCheckIn) : null;
+      const movedOut = withMoved && ru.isMovedOut && ru.effectiveCheckOut ? toDay(ru.effectiveCheckOut) : null;
+      let segments   = Array.isArray(ru.pricingSegments) ? (ru.pricingSegments as PersistedSegment[]) : null;
+      const subtotal = num(ru.subtotal) ?? 0;
+      // Moves made before segments were kept in step: bill the stored amount.
+      if ((movedIn || movedOut) && ru.nights && roundOMR((segments ?? []).reduce((s, x) => s + x.subtotal, 0)) !== roundOMR(subtotal)) {
+        segments = [{
+          nights: ru.nights, rateAmount: roundOMR(subtotal / ru.nights), rateSource: ru.rateSource,
+          seasonalPriceName: null, subtotal,
+        }];
+      }
       infos.push({
         unitId:            ru.unitId,
         rateType:          ru.rateType,
@@ -399,9 +416,9 @@ export function getReservationUnitInfos(reservation: {
         nights:            ru.nights,
         subtotal:          num(ru.subtotal),
         vatRate:           num(ru.vatRate) ?? 0,
-        pricingSegments:   Array.isArray(ru.pricingSegments)
-                            ? (ru.pricingSegments as PersistedSegment[])
-                            : null,
+        pricingSegments:   segments,
+        movedIn,
+        movedOut,
       });
     }
     return infos;
@@ -455,10 +472,13 @@ function applyVat(
   return vat;
 }
 
-/** Rent for one unit in one billing cycle (partial month = rate × days / 30). */
+/**
+ * Rent for one unit in one billing cycle (partial month = rate × days / 30),
+ * for the part of the cycle the guest was on it.
+ */
 function cycleAmount(ui: UnitInfo, period: CalendarMonthPeriod): number {
-  const rate = Math.max(0, ui.rateAmount);
-  return period.isFullMonth ? roundOMR(rate) : roundOMR((rate / 30) * period.days);
+  const from = cycleRentFrom(ui.rateAmount, period, ui.movedIn);
+  return ui.movedOut ? roundOMR(from - cycleRentFrom(ui.rateAmount, period, ui.movedOut)) : from;
 }
 
 /**
@@ -566,7 +586,7 @@ export async function generateInvoicesForReservation(
         },
       },
       reservationUnits: {
-        where: { isMovedOut: false },
+        orderBy: { createdAt: "asc" },
         include: {
           unit: {
             select: {
@@ -613,7 +633,7 @@ export async function generateInvoicesForReservation(
     res.rateType === "MONTHLY" ||
     nights > 30;
 
-  const unitInfos = getReservationUnitInfos(res as any);
+  const unitInfos = getReservationUnitInfos(res as any, true);
 
   if (!isMonthly) {
     // ── 4a. SHORT-TERM (daily, ≤30 nights) ────────────────────────────────────
@@ -880,14 +900,17 @@ async function _createMonthlyInvoice(opts: {
 
       // Pro-rate: full month billed flat; partial month billed as (rate × days / 30)
       const amount = cycleAmount(ui, period);
+      const moved  = !!(ui.movedIn || ui.movedOut);
+      if (moved && amount === 0) continue; // not on this unit during this cycle
 
       const unitName = _resolveUnitName(res, ui.unitId) ?? ui.unitId;
 
       // Full month bills flat (qty 1 × monthly rate); a partial month is prorated
       // per-day. Keep qty × unitPrice == lineTotal so the invoice reconciles
       // (a flat monthly rate shown as days × per-day broke for 31-day months).
-      const quantity  = period.isFullMonth ? 1 : period.days;
-      const unitPrice = period.isFullMonth ? roundOMR(monthlyRate) : roundOMR(monthlyRate / 30);
+      const partOfCycle = moved && amount !== cycleRentFrom(monthlyRate, period);
+      const quantity  = period.isFullMonth || partOfCycle ? 1 : period.days;
+      const unitPrice = partOfCycle ? amount : period.isFullMonth ? roundOMR(monthlyRate) : roundOMR(monthlyRate / 30);
       const lineTotal = amount;
       subtotal = roundOMR(subtotal + lineTotal);
 
@@ -973,7 +996,7 @@ export async function generateNextMonthlyInvoice(
         },
       },
       reservationUnits: {
-        where: { isMovedOut: false },
+        orderBy: { createdAt: "asc" },
         include: {
           unit: {
             select: {
@@ -1022,7 +1045,7 @@ export async function generateNextMonthlyInvoice(
   if (!nextPeriod) return null;
   if (nextPeriod.periodStart >= res.endDate) return null;
 
-  const unitInfos = getReservationUnitInfos(res as any);
+  const unitInfos = getReservationUnitInfos(res as any, true);
 
   // Due date: first day of the period being invoiced
   const dueDate = nextPeriod.periodStart;

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { lineNetOfVat } from "@/lib/vat";
+import { invoiceLineRevenue, lineNetOfVat } from "@/lib/vat";
 
 /**
  * Tenant Reports — a tenant value/activity leaderboard for the period.
@@ -66,7 +66,7 @@ export async function getTenantReports(params: {
     }),
     prisma.invoice.findMany({
       where: { organizationId: orgId, status: { notIn: ["DRAFT", "CANCELLED", "VOID"] }, issueDate: { gte: rangeFrom, lt: rangeToExclusive }, ...(propertyId ? { propertyId } : {}) },
-      select: { tenantId: true, vatInclusive: true, lineItems: { select: { lineTotal: true, vatAmount: true } } },
+      select: { tenantId: true, vatInclusive: true, discountAmount: true, lineItems: { select: { lineTotal: true, vatAmount: true } } },
     }),
     prisma.return.findMany({
       where: { organizationId: orgId, status: "active", createdAt: { gte: rangeFrom, lt: rangeToExclusive }, ...(propertyId ? { invoice: { propertyId } } : {}) },
@@ -94,7 +94,7 @@ export async function getTenantReports(params: {
   }
   for (const inv of invoices) {
     const a = ensure(inv.tenantId); active.add(inv.tenantId);
-    a.revenue = r3(a.revenue + inv.lineItems.reduce((s, li) => s + lineNetOfVat(li, inv.vatInclusive), 0));
+    a.revenue = r3(a.revenue + invoiceLineRevenue(inv).reduce((s, x) => s + x, 0));
   }
   for (const ret of returns) {
     if (!ret.tenantId) continue;

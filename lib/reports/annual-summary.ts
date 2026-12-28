@@ -13,6 +13,7 @@ import { getCashFlow } from "./cash-flow";
  *   bookings    ← Booking Sources
  *   churn       ← Cancellation Analysis
  *   monthly P&L ← Revenue by Month (revenue) + Cash Flow monthly (expenses)
+ *   "expenses" here = operating expenses + commission due (from P&L)
  */
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -63,7 +64,7 @@ export async function getAnnualSummary(params: {
   let running = 0;
   const months: AnnualMonth[] = rbm.months.map((m) => {
     const revenue = m.net;
-    const expenses = r3(expByMonth.get(m.key) ?? 0);
+    const expenses = r3((expByMonth.get(m.key) ?? 0) + (pnl.commissionByMonth[m.start.slice(0, 7)] ?? 0));
     const profit = r3(revenue - expenses);
     running = r3(running + profit);
     return { key: m.key, start: m.start, revenue, expenses, profit, cumulative: running };
@@ -75,7 +76,7 @@ export async function getAnnualSummary(params: {
   return {
     kpis: {
       revenue: pnl.kpis.revenue,
-      expenses: pnl.kpis.expenses,
+      expenses: r3(pnl.kpis.expenses + pnl.kpis.commission),
       netProfit: pnl.kpis.net,
       margin: pnl.kpis.margin,
       occupancy: occ.kpis.occupancy,

@@ -51,6 +51,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
       { slug: "pnl-by-building", label: "P&L by Building", implemented: true },
       { slug: "expense-breakdown", label: "Expense Breakdown", implemented: true },
       { slug: "spend-by-vendor", label: "Spend by Vendor", implemented: true },
+      { slug: "commissions", label: "Commissions", implemented: true },
     ],
   },
   {

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { assertView } from "@/lib/access";
+import { isPdfDocument } from "@/lib/id-documents";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -57,6 +58,7 @@ export default async function TenantProfilePage({
 
   const t         = await getTranslations("tenants.detail");
   const tFields   = await getTranslations("tenants.detail.fields");
+  const tUpload   = await getTranslations("tenants.form.upload");
   const tSections = await getTranslations("tenants.detail.sections");
   const tKpi      = await getTranslations("tenants.detail.kpi");
   const tTabs     = await getTranslations("tenants.detail.tabs");
@@ -429,16 +431,18 @@ export default async function TenantProfilePage({
             {/* ID document photos */}
             {(tenant.idDocumentFront || tenant.idDocumentBack) && (
               <div className="px-4 py-3 border-t border-gray-100 flex gap-3">
-                {tenant.idDocumentFront && (
-                  <a href={tenant.idDocumentFront} target="_blank" rel="noopener noreferrer">
-                    <Image src={tenant.idDocumentFront} alt="ID Front" width={80} height={50} className="rounded object-cover ring-1 ring-gray-200" />
+                {[
+                  { src: tenant.idDocumentFront, label: tUpload("front") },
+                  { src: tenant.idDocumentBack, label: tUpload("back") },
+                ].map(({ src, label }) => src && (
+                  <a key={label} href={src} target="_blank" rel="noopener noreferrer"
+                    className="text-xs font-medium text-blue-600 hover:underline">
+                    {isPdfDocument(src) ? label : (
+                      // Served through a permission-checked link, which the image optimizer can't open.
+                      <Image src={src} alt={label} width={80} height={50} unoptimized className="rounded object-cover ring-1 ring-gray-200" />
+                    )}
                   </a>
-                )}
-                {tenant.idDocumentBack && (
-                  <a href={tenant.idDocumentBack} target="_blank" rel="noopener noreferrer">
-                    <Image src={tenant.idDocumentBack} alt="ID Back" width={80} height={50} className="rounded object-cover ring-1 ring-gray-200" />
-                  </a>
-                )}
+                ))}
               </div>
             )}
           </div>

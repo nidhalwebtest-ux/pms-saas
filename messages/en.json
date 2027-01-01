@@ -1802,7 +1802,12 @@
       "upload": {
         "uploading": "Uploading…",
         "prompt": "Upload or capture",
-        "failed": "Upload failed"
+        "failed": "Upload failed",
+        "badType": "Use a JPG, PNG, WebP, HEIC or PDF file",
+        "tooLarge": "The file must be under 10 MB",
+        "openPdf": "Open PDF",
+        "front": "ID front",
+        "back": "ID back"
       },
       "duplicate": {
         "checking": "Checking…",

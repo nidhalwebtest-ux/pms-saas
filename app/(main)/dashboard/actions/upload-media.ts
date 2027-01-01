@@ -3,6 +3,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { prisma } from "@/lib/prisma";
+import { getSessionAccess } from "@/lib/access";
 
 export type UploadMediaResult = { ok: true; url: string } | { ok: false; error: string };
 
@@ -56,14 +57,27 @@ export async function uploadMedia(formData: FormData): Promise<UploadMediaResult
 
 /** Best-effort server-side delete of a previously-uploaded media URL. */
 export async function deleteMedia(url: string): Promise<{ ok: boolean }> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false };
+  const access = await getSessionAccess();
+  if (!access || !(access.canCreate("units") || access.canEdit("units") || access.canCreate("buildings") || access.canEdit("buildings")))
+    return { ok: false };
 
-  const path = url.split("/pms-media/")[1];
-  if (!path) return { ok: false };
-
+  // Only building and unit photos are deleted this way, and never one another company uses.
+  const path = url.split("/pms-media/")[1] ?? "";
+  const entityId = path.match(/^(?:units|properties)\/([\w-]+)\/[\w.-]+$/)?.[1];
+  if (!entityId) return { ok: false };
   const admin = createAdminClient();
+  const savedUrl = admin.storage.from("pms-media").getPublicUrl(path).data.publicUrl;
+  const notOurs = { not: access.organizationId };
+  const [property, unit] = await Promise.all([
+    prisma.property.findFirst({
+      where: { organizationId: notOurs, OR: [{ id: entityId }, { photos: { has: savedUrl } }] }, select: { id: true },
+    }),
+    prisma.unit.findFirst({
+      where: { property: { organizationId: notOurs }, OR: [{ id: entityId }, { photos: { has: savedUrl } }] }, select: { id: true },
+    }),
+  ]);
+  if (property || unit) return { ok: false };
+
   await admin.storage.from("pms-media").remove([path]);
   return { ok: true };
 }

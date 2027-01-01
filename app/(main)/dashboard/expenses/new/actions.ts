@@ -53,8 +53,9 @@ export async function deleteReceipt(url: string): Promise<{ ok: boolean }> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false };
 
+  const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { organizationId: true } });
   const path = url.split("/pms-media/")[1];
-  if (!path || !path.startsWith("expenses/")) return { ok: false };
+  if (!dbUser?.organizationId || !path || path.includes("..") || !path.startsWith(`expenses/${dbUser.organizationId}/`)) return { ok: false };
 
   const admin = createAdminClient();
   await admin.storage.from("pms-media").remove([path]);

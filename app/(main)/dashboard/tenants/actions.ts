@@ -4,6 +4,8 @@ import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/access";
+import { ID_DOCUMENT_BUCKET, isAllowedIdDocument, ownIdDocumentPath } from "@/lib/id-documents";
+import { createAdminClient } from "@/utils/supabase/admin";
 
 export type ActionResponse = { error?: string; success?: boolean; id?: string };
 
@@ -66,6 +68,20 @@ function parseTenantFields(fd: FormData) {
   };
 }
 
+/** Delete ID photos that were replaced or removed, unless another guest still uses them. */
+async function removeUnusedIdDocuments(links: (string | null)[], organizationId: string) {
+  for (const link of links) {
+    const path = ownIdDocumentPath(link, organizationId);
+    if (!path) continue;
+    const used = await prisma.tenant.count({
+      where: { organizationId, OR: [{ idDocumentFront: link }, { idDocumentBack: link }] },
+    });
+    if (used) continue;
+    const { error } = await createAdminClient().storage.from(ID_DOCUMENT_BUCKET).remove([path]);
+    if (error) console.error("[removeUnusedIdDocuments]", error);
+  }
+}
+
 // ── CREATE ────────────────────────────────────────────────────────────────────
 
 export async function createTenant(fd: FormData): Promise<ActionResponse> {
@@ -79,6 +95,8 @@ export async function createTenant(fd: FormData): Promise<ActionResponse> {
   if (!fields.phone)                                     return { error: "Phone is required." };
   if (!fields.idNumber)                                  return { error: "ID number is required." };
   if (!fields.nationality)                               return { error: "Nationality is required." };
+  if (![fields.idDocumentFront, fields.idDocumentBack].every((v) => isAllowedIdDocument(v, actor.organizationId!)))
+    return { error: "Invalid ID document." };
 
   // Duplicate id_number check within org
   if (fields.idNumber) {
@@ -111,7 +129,7 @@ export async function updateTenant(fd: FormData): Promise<ActionResponse> {
 
   const id = (fd.get("id") as string)?.trim();
   const existing = await prisma.tenant.findUnique({
-    where: { id }, select: { organizationId: true },
+    where: { id }, select: { organizationId: true, idDocumentFront: true, idDocumentBack: true },
   });
   if (!existing || existing.organizationId !== actor.organizationId)
     return { error: "Unauthorized" };
@@ -120,6 +138,10 @@ export async function updateTenant(fd: FormData): Promise<ActionResponse> {
   if (!fields.firstName || fields.firstName.length < 2) return { error: "First name must be at least 2 characters." };
   if (!fields.lastName  || fields.lastName.length < 2)  return { error: "Last name must be at least 2 characters." };
   if (!fields.phone)                                     return { error: "Phone is required." };
+
+  if (!isAllowedIdDocument(fields.idDocumentFront, existing.organizationId, existing.idDocumentFront) ||
+      !isAllowedIdDocument(fields.idDocumentBack, existing.organizationId, existing.idDocumentBack))
+    return { error: "Invalid ID document." };
 
   // Duplicate check (exclude self)
   if (fields.idNumber) {
@@ -134,6 +156,7 @@ export async function updateTenant(fd: FormData): Promise<ActionResponse> {
     where: { id },
     data:  { ...fields, nationalId: fields.idNumber ?? undefined },
   });
+  await removeUnusedIdDocuments([existing.idDocumentFront, existing.idDocumentBack], existing.organizationId);
 
   revalidatePath("/dashboard/tenants");
   revalidatePath(`/dashboard/tenants/${id}`);

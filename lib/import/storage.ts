@@ -1,15 +1,14 @@
 import { createAdminClient } from "@/utils/supabase/admin";
 
 /* ============================================================================
- *  Import file storage — reuses the pms-media bucket (server-side admin
- *  client, same pattern as uploadMedia/uploadReceipt) but keeps import files
- *  out of getPublicUrl(): source CSVs and error reports carry tenant PII
+ *  Import file storage — a PRIVATE bucket, reached only with the
+ *  server-side admin client: source CSVs and error reports carry tenant PII
  *  (phone numbers, ID numbers), so they're only ever served back through an
  *  authenticated route that re-checks the requester's organizationId against
  *  the owning job — never a guessable public URL.
  * ========================================================================= */
 
-const BUCKET = "pms-media";
+const BUCKET = "import-files";
 
 export function importSourcePath(organizationId: string, jobId: string, ext: string): string {
   return `imports/${organizationId}/${jobId}/source.${ext}`;

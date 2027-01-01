@@ -1802,7 +1802,12 @@
       "upload": {
         "uploading": "جارٍ الرفع…",
         "prompt": "ارفع أو التقط صورة",
-        "failed": "فشل الرفع"
+        "failed": "فشل الرفع",
+        "badType": "استخدم ملف JPG أو PNG أو WebP أو HEIC أو PDF",
+        "tooLarge": "يجب أن يكون حجم الملف أقل من 10 ميجابايت",
+        "openPdf": "فتح ملف PDF",
+        "front": "وجه الهوية",
+        "back": "ظهر الهوية"
       },
       "duplicate": {
         "checking": "جارٍ التحقق…",

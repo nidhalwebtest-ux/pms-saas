@@ -26,6 +26,8 @@ import {
   ShieldExclamationIcon,
 } from "@heroicons/react/24/outline";
 import { createTenant, updateTenant } from "@/app/(main)/dashboard/tenants/actions";
+import { createIdDocumentUpload } from "@/app/(main)/dashboard/tenants/id-document-actions";
+import { ID_DOCUMENT_TYPES, isPdfDocument } from "@/lib/id-documents";
 import { PhoneInput, SearchableSelect, type SearchableSelectOption } from "@/components/ui";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -191,17 +193,26 @@ function IDDocUpload({
   const [url, setUrl]           = useState<string | null>(defaultUrl);
   const [uploading, setUploading] = useState(false);
   const inputRef                  = useRef<HTMLInputElement>(null);
-  const supabase                  = createClient();
 
   const handleFile = async (file: File) => {
     if (!file) return;
     setUploading(true);
-    const path = `id-documents/${Date.now()}-${file.name.replace(/\s/g, "_")}`;
-    const { data, error } = await supabase.storage.from("pms-media").upload(path, file, { upsert: true });
-    if (error) { toast.error(tUp("failed")); setUploading(false); return; }
-    const { data: { publicUrl } } = supabase.storage.from("pms-media").getPublicUrl(data.path);
-    setUrl(publicUrl);
-    setUploading(false);
+    try {
+      const ticket = await createIdDocumentUpload({ type: file.type, size: file.size });
+      if (!ticket.ok) {
+        toast.error(tUp(ticket.error === "type" ? "badType" : ticket.error === "size" ? "tooLarge" : "failed"));
+        return;
+      }
+      const { error } = await createClient().storage
+        .from(ticket.bucket).uploadToSignedUrl(ticket.path, ticket.token, file);
+      if (error) { toast.error(tUp("failed")); return; }
+      setUrl(ticket.link);
+    } catch {
+      toast.error(tUp("failed"));
+    } finally {
+      setUploading(false);
+      if (inputRef.current) inputRef.current.value = ""; // allow choosing the same file again
+    }
   };
 
   return (
@@ -210,7 +221,14 @@ function IDDocUpload({
       <input type="hidden" name={name} value={url ?? ""} />
       {url ? (
         <div className="group relative h-28 w-full overflow-hidden rounded-xl border border-gray-200">
-          <Image src={url} alt={label} fill className="object-cover" unoptimized />
+          {isPdfDocument(url) ? (
+            <a href={url} target="_blank" rel="noopener noreferrer"
+              className="flex h-full items-center justify-center gap-2 text-xs font-medium text-blue-600">
+              <IdentificationIcon className="h-5 w-5" /> {tUp("openPdf")}
+            </a>
+          ) : (
+            <Image src={url} alt={label} fill className="object-cover" unoptimized />
+          )}
           <button
             type="button"
             onClick={() => setUrl(null)}
@@ -233,7 +251,7 @@ function IDDocUpload({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept={Object.keys(ID_DOCUMENT_TYPES).join(",")}
         capture="environment"
         className="hidden"
         onChange={(e) => { if (e.target.files?.[0]) handleFile(e.target.files[0]); }}

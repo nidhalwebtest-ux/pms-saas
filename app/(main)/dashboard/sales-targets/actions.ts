@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { invoiceLineRevenue, lineRevenue } from "@/lib/vat";
 import { requireOrgUser } from "@/lib/tenant";
-import { can, type Role } from "@/lib/permissions";
+import { hasAccess } from "@/lib/access";
 
 export type Scope = "RECEPTIONIST" | "BUILDING" | "UNIT";
 export type PeriodType = "WEEKLY" | "MONTHLY";
@@ -77,7 +77,7 @@ export async function getTargetVsActual(input: {
   } catch {
     return { ok: false, error: "unauthorized" };
   }
-  if (!can(actor.role as Role, "manageSalesTargets")) return { ok: false, error: "forbidden" };
+  if (!(await hasAccess("salesTargets", "VIEW"))) return { ok: false, error: "forbidden" };
 
   const { scope, periodType } = input;
   if (!SCOPES.includes(scope) || !PERIODS.includes(periodType)) return { ok: false, error: "invalid_scope" };
@@ -164,7 +164,7 @@ export async function saveSalesTargets(input: {
   } catch {
     return { ok: false, error: "unauthorized" };
   }
-  if (!can(actor.role as Role, "manageSalesTargets")) {
+  if (!(await hasAccess("salesTargets", "EDIT"))) {
     return { ok: false, error: "forbidden" };
   }
 

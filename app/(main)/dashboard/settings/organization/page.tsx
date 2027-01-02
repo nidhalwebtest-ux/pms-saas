@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { BuildingOffice2Icon } from "@heroicons/react/24/outline";
 import { prisma } from "@/lib/prisma";
 import OrgSettingsForm from "./OrgSettingsForm";
+import { loadStamp } from "@/lib/company-stamp";
 import { getAuthUser } from "@/lib/current-user";
 
 export default async function OrganizationSettingsPage() {
@@ -35,6 +36,13 @@ export default async function OrganizationSettingsPage() {
       pdfShowSignature: true,
       pdfShowPaymentHistory: true,
       pdfShowNotes: true,
+      nameAr: true,
+      crNumber: true,
+      pdfInvoiceTerms: true,
+      pdfInvoiceTermsAr: true,
+      pdfReservationTerms: true,
+      pdfReservationTermsAr: true,
+      pdfStampPath: true,
     },
   });
   if (!org) redirect("/onboarding");
@@ -71,6 +79,14 @@ export default async function OrganizationSettingsPage() {
           pdfShowSignature:      org.pdfShowSignature,
           pdfShowPaymentHistory: org.pdfShowPaymentHistory,
           pdfShowNotes:          org.pdfShowNotes,
+          nameAr:                org.nameAr ?? "",
+          crNumber:              org.crNumber ?? "",
+          pdfInvoiceTerms:       org.pdfInvoiceTerms ?? "",
+          pdfInvoiceTermsAr:     org.pdfInvoiceTermsAr ?? "",
+          pdfReservationTerms:   org.pdfReservationTerms ?? "",
+          pdfReservationTermsAr: org.pdfReservationTermsAr ?? "",
+          hasStamp:              !!org.pdfStampPath,
+          stampPreview:          await loadStamp(org.pdfStampPath),
         }}
       />
     </div>

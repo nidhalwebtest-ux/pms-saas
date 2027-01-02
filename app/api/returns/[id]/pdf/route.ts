@@ -48,7 +48,7 @@ export async function GET(
     return new Response("Return not found", { status: 404 });
   }
 
-  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId, { stamp: ret.status !== "cancelled" }), getPdfI18n()]);
   const { t, bi, biCur, code } = i18n;
   const { tenant, reservation } = ret;
 
@@ -126,7 +126,7 @@ export async function GET(
         brand,
         i18n,
         message: bi("returns.print.thankYou"),
-        signatures: [{ label: bi("pdfs.common.customerSignature") }, { label: bi("pdfs.common.authorizedSignature") }],
+        signatures: [{ label: bi("pdfs.common.customerSignature") }, { label: bi("pdfs.common.authorizedSignature"), stamp: brand.stamp }],
       }),
     ],
   });

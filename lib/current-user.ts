@@ -22,18 +22,19 @@ export const getAuthUser = cache(async () => {
 
 /**
  * The current user's DB row — a superset of the fields every caller needs —
- * fetched once per request. Returns null if unauthenticated or the row is gone.
+ * fetched once per request. Returns null if unauthenticated, deactivated, or the row is gone.
  */
 export const getSessionUser = cache(async () => {
   const user = await getAuthUser();
   if (!user) return null;
   const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
+    where: { id: user.id, deactivatedAt: null },
     select: {
       id: true,
       organizationId: true,
       role: true,
       firstName: true,
+      permissionOverrides: true,
       assignedRole: { select: { key: true, name: true, permissions: true } },
       organization: {
         select: {
@@ -63,7 +64,7 @@ export const getOrgId = cache(async (): Promise<string | null> => {
   const user = await getAuthUser();
   if (!user) return null;
   const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
+    where: { id: user.id, deactivatedAt: null },
     select: { organizationId: true },
   });
   return dbUser?.organizationId ?? null;
@@ -79,7 +80,7 @@ export const getActor = cache(async (): Promise<{ id: string; organizationId: st
   const user = await getAuthUser();
   if (!user) return null;
   const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
+    where: { id: user.id, deactivatedAt: null },
     select: { id: true, organizationId: true },
   });
   return dbUser?.organizationId ? { id: dbUser.id, organizationId: dbUser.organizationId } : null;

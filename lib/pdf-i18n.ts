@@ -20,8 +20,8 @@ export interface PdfI18n {
   /** Text in the reader's language. `key` is a full path, e.g. "pdfs.receipt.title". */
   t: (key: string, params?: Params) => string;
   has: (key: string) => boolean;
-  /** The same text in both languages. */
-  bi: (key: string, params?: Params) => Bi;
+  /** The same text in both languages; `otherParams` if the values differ by language. */
+  bi: (key: string, params?: Params, otherParams?: Params) => Bi;
   /** A label with the currency after it: "Amount (OMR)". */
   biCur: (key: string) => Bi;
   /** Text for a stored code ("CASH"), or a readable form of the code if it has no text. */
@@ -59,7 +59,7 @@ export async function getPdfI18n(): Promise<PdfI18n> {
   const second = make(otherLocale, otherMessages);
 
   const label = (s: string) => s.replace(/\s*:\s*$/, "");
-  const bi = (key: string, params?: Params): Bi => ({ a: label(first(key, params)), b: label(second(key, params)) });
+  const bi = (key: string, params?: Params, otherParams = params): Bi => ({ a: label(first(key, params)), b: label(second(key, otherParams)) });
 
   const fmt = (opts: Intl.DateTimeFormatOptions, timeZone = TIME_ZONE) => {
     const f = new Intl.DateTimeFormat(locale === "ar" ? "ar-u-nu-latn-ca-gregory" : "en-GB", { ...opts, timeZone });

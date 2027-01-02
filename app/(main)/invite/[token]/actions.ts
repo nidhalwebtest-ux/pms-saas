@@ -25,7 +25,10 @@ export async function acceptInvitation(
   // Fetch and validate the invitation
   const invite = await prisma.invitation.findUnique({
     where:   { token },
-    include: { organization: { select: { id: true, name: true } } },
+    include: {
+      organization: { select: { id: true, name: true } },
+      assignedRole: { select: { id: true, key: true, organizationId: true } },
+    },
   });
 
   if (!invite)             return { error: t("notFound") };
@@ -38,6 +41,18 @@ export async function acceptInvitation(
     where: { email: invite.email, organizationId: invite.organizationId },
   });
   if (existing) return { error: t("alreadyExists") };
+
+  // Limited to some buildings, but none of them exists any more: stop, because "no
+  // buildings listed" would mean access to all of them.
+  const buildings = invite.propertyIds.length
+    ? await prisma.property.findMany({
+        where: { id: { in: invite.propertyIds }, organizationId: invite.organizationId },
+        select: { id: true },
+      })
+    : [];
+  if (invite.propertyIds.length && !buildings.length) return { error: t("notFound") };
+  const role = invite.assignedRole;
+  const roleId = role && role.key !== "OWNER" && role.organizationId === invite.organizationId ? role.id : null;
 
   const admin = createAdminClient();
 
@@ -63,7 +78,9 @@ export async function acceptInvitation(
       firstName,
       lastName,
       role:           invite.role,
+      roleId,
       organizationId: invite.organizationId,
+      assignedProperties: { create: buildings.map((b) => ({ propertyId: b.id })) },
     },
   });
 

@@ -2,6 +2,7 @@ import { escHtml } from "../html";
 import { htmlToPdf } from "../render";
 import type { PdfBranding } from "../branding";
 import type { Bi, PdfI18n } from "@/lib/pdf-i18n";
+import { orgName } from "./blocks";
 import { buildPdfStyles, type PdfPaper } from "./style";
 
 export interface PdfDocumentOptions {
@@ -21,12 +22,12 @@ export interface PdfDocumentOptions {
 }
 
 export function renderPdfDocument({ i18n, brand, title, body, paper, landscape, watermark, footerNote }: PdfDocumentOptions): string {
-  const runningFooter = [brand.orgName, title, footerNote].filter(Boolean).join("  ·  ");
+  const runningFooter = [orgName(brand, i18n.locale), title, footerNote].filter(Boolean).join("  ·  ");
   return `<!DOCTYPE html>
 <html lang="${i18n.locale}" dir="${i18n.dir}">
 <head>
 <meta charset="utf-8"/>
-<title>${escHtml([title, brand.orgName].filter(Boolean).join(" · "))}</title>
+<title>${escHtml([title, orgName(brand, i18n.locale)].filter(Boolean).join(" · "))}</title>
 <style>${buildPdfStyles({ dir: i18n.dir, brand, paper, landscape, runningFooter })}</style>
 </head>
 <body>

@@ -5,10 +5,11 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { prisma } from "@/lib/prisma";
 import { hasAccess } from "@/lib/access";
+import { deleteStamp, saveStamp } from "@/lib/company-stamp";
 
 export type SaveOrgResult =
   | { ok: true }
-  | { ok: false; error: string; field?: "name" };
+  | { ok: false; error: string; field?: "name" | "stamp" };
 
 export async function updateOrganization(
   formData: FormData,
@@ -49,6 +50,18 @@ export async function updateOrganization(
   const pdfShowPaymentHistory = formData.get("pdfShowPaymentHistory") === "1";
   const pdfShowNotes          = formData.get("pdfShowNotes") === "1";
 
+  const text = (key: string) => (formData.get(key) as string | null)?.trim().replace(/\r\n/g, "\n") || null;
+  const details = {
+    nameAr: text("nameAr"),
+    crNumber: text("crNumber"),
+    pdfInvoiceTerms: text("pdfInvoiceTerms"),
+    pdfInvoiceTermsAr: text("pdfInvoiceTermsAr"),
+    pdfReservationTerms: text("pdfReservationTerms"),
+    pdfReservationTermsAr: text("pdfReservationTermsAr"),
+  };
+  const stampFile = formData.get("stamp") as File | null;
+  const removeStamp = formData.get("removeStamp") === "1";
+
   // ── Validation ─────────────────────────────────────────────────────────────
   if (!name) {
     return { ok: false, error: "name_required", field: "name" };
@@ -58,6 +71,12 @@ export async function updateOrganization(
   }
   if (!city) {
     return { ok: false, error: "city_required" };
+  }
+
+  // The form enforces the same limits, so this only stops hand-made requests.
+  const { nameAr, crNumber, ...terms } = details;
+  if ((nameAr?.length ?? 0) > 100 || (crNumber?.length ?? 0) > 30 || Object.values(terms).some((v) => (v?.length ?? 0) > 2000)) {
+    return { ok: false, error: "generic" };
   }
 
   const dup = await prisma.organization.findFirst({
@@ -95,6 +114,16 @@ export async function updateOrganization(
     }
   }
 
+  // ── Stamp: saved as a new file; the old one is deleted once the change is stored ──
+  const before = await prisma.organization.findUnique({ where: { id: dbUser.organizationId }, select: { pdfStampPath: true } });
+  let stampPath: string | null | undefined = undefined; // undefined = leave unchanged
+  if (stampFile && stampFile.size > 0) {
+    stampPath = await saveStamp(dbUser.organizationId, stampFile);
+    if (!stampPath) return { ok: false, error: "stamp_failed", field: "stamp" };
+  } else if (removeStamp) {
+    stampPath = null;
+  }
+
   // ── Persist ────────────────────────────────────────────────────────────────
   try {
     await prisma.organization.update({
@@ -116,12 +145,16 @@ export async function updateOrganization(
         pdfShowSignature,
         pdfShowPaymentHistory,
         pdfShowNotes,
+        ...details,
+        ...(stampPath !== undefined ? { pdfStampPath: stampPath } : {}),
       },
     });
   } catch (err) {
     console.error("[updateOrganization] DB error:", err);
+    if (stampPath) await deleteStamp(stampPath);
     return { ok: false, error: "generic" };
   }
+  if (stampPath !== undefined && before?.pdfStampPath) await deleteStamp(before.pdfStampPath);
 
   revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/settings/organization");

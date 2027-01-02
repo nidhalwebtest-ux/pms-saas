@@ -28,7 +28,7 @@ export async function getSessionAccess(): Promise<SessionAccess | null> {
   if (!dbUser?.organizationId) return null;
 
   const enumRole = dbUser.role ?? "STAFF";
-  const { perms, isOwner, roleKey } = resolvePermissions(enumRole, dbUser.assignedRole);
+  const { perms, isOwner, roleKey } = resolvePermissions(enumRole, dbUser.assignedRole, dbUser.permissionOverrides);
   const can = (entity: string, level: PermissionLevel) => isOwner || atLeast(perms, entity, level);
 
   return {
@@ -86,6 +86,17 @@ export async function requireAccess(entity: string, level: PermissionLevel): Pro
 export async function hasAccess(entity: string, level: PermissionLevel): Promise<boolean> {
   const access = await getSessionAccess();
   return !!access && access.can(entity, level);
+}
+
+/**
+ * Receptionists see only the expenses they submitted themselves, unless their role
+ * or a personal exception lets them edit, approve or process expenses.
+ */
+export async function ownExpensesOnly(): Promise<boolean> {
+  const access = await getSessionAccess();
+  if (!access) return true;
+  return access.role === "STAFF" && !access.isOwner
+    && !access.canEdit("expenses") && !access.can("expenseApprove", "FULL") && !access.can("expenseProcess", "FULL");
 }
 
 /**

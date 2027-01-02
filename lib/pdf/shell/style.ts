@@ -67,6 +67,7 @@ export function buildPdfStyles(opts: PdfStyleOptions): string {
   .org { display:flex; gap:12px; align-items:flex-start; min-width:0; }
   .org img { height:${small ? 38 : 50}px; max-width:${small ? 110 : 160}px; object-fit:contain; flex:none; }
   .org-name { font-size:${small ? 13 : 15}px; font-weight:700; color:var(--ink); line-height:1.3; margin-bottom:2px; }
+  .org-name-b { font-size:${small ? 11 : 12.5}px; color:var(--text); line-height:1.4; margin-bottom:2px; }
   .org-line { font-size:${small ? 8.5 : 9.5}px; color:var(--muted); line-height:1.55; }
   .title { text-align:end; flex:none; max-width:50%; }
   .title .a { display:block; font-size:${small ? 17 : 22}px; font-weight:700; line-height:1.2; color:var(--brand-text); }
@@ -134,6 +135,10 @@ export function buildPdfStyles(opts: PdfStyleOptions): string {
   .alert { margin-top:16px; padding:9px 12px; border:1px solid #fecaca; border-radius:4px; background:#fef2f2; color:#991b1b; break-inside:avoid; }
   .alert .lbl { color:#991b1b; }
 
+  .terms { font-size:${small ? 8.5 : 9}px; line-height:1.6; color:var(--text); }
+  .terms > div { white-space:pre-line; overflow-wrap:anywhere; }
+  .terms.two { display:grid; grid-template-columns:1fr 1fr; gap:${small ? 16 : 28}px; }
+
   /* Approval steps */
   .steps { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:14px; }
   .step { border-top:2px solid var(--line); padding-top:7px; }
@@ -143,6 +148,9 @@ export function buildPdfStyles(opts: PdfStyleOptions): string {
   /* Signatures and the last words of the document */
   .signs { display:flex; justify-content:space-between; gap:40px; }
   .sign { flex:0 1 ${small ? 200 : 240}px; padding-top:${small ? 30 : 40}px; }
+  .signs.stamped { align-items:flex-end; }
+  .signs.stamped .sign { position:relative; padding-top:${small ? 56 : 80}px; }
+  .sign img { position:absolute; bottom:${small ? 14 : 16}px; inset-inline-start:50%; transform:translateX(${dir === "rtl" ? "50%" : "-50%"}); height:${small ? 62 : 86}px; max-width:90%; object-fit:contain; mix-blend-mode:multiply; }
   .sign .line { border-top:1px solid #6b7280; padding-top:5px; white-space:nowrap; }
   .sign .who-name { color:var(--ink); min-height:1.5em; }
   .thanks { margin-top:${small ? 12 : 14}px; text-align:center; color:var(--text); }

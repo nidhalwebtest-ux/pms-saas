@@ -28,7 +28,9 @@ type ServerErrorKey =
   | "oauth_error"
   | "auth_error"
   | "server_error"
-  | "session_expired";
+  | "session_expired"
+  | "session_ended"
+  | "account_disabled";
 
 type ServerWarnKey = "email_send_failed";
 
@@ -134,6 +136,7 @@ export default function LoginForm({
   const knownErrorKeys: ServerErrorKey[] = [
     "invalid_credentials", "email_exists", "email_not_confirmed",
     "oauth_error", "auth_error", "server_error", "session_expired",
+    "session_ended", "account_disabled",
   ];
   const knownWarnKeys: ServerWarnKey[] = ["email_send_failed"];
   const isLockedOut = initialError === "too_many_attempts" && !!lockoutUntil;

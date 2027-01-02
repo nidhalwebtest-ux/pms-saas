@@ -11,6 +11,7 @@ import { DemoBanner } from "@/components/dashboard/DemoBanner";
 import { DemoWhatsAppButton } from "@/components/dashboard/DemoWhatsAppButton";
 import { TourOverlay } from "@/components/dashboard/tour/TourOverlay";
 import { AutoStartTour } from "@/components/dashboard/tour/AutoStartTour";
+import { isDeactivated } from "@/lib/team";
 import { getSuperAdmin } from "@/lib/super-admin";
 import { prisma } from "@/lib/prisma";
 import { getSelectedPropertyId } from "@/lib/selected-property";
@@ -31,9 +32,13 @@ export default async function DashboardLayout({
   modal:    React.ReactNode;
 }) {
   const authUser = await getAuthUser();
-  if (!authUser) redirect("/login");
+  // The middleware only checks the token's signature, so a session that was ended on the
+  // server still reaches this point. /auth/ended clears the cookies (a plain redirect to
+  // /login would loop back here).
+  if (!authUser) redirect("/auth/ended");
 
   const dbUser = await getSessionUser();
+  if (!dbUser && (await isDeactivated(authUser.id))) redirect("/auth/ended");
   if (!dbUser?.organizationId) redirect("/onboarding");
 
   const role = (dbUser.role ?? "STAFF") as Role;
@@ -43,7 +48,7 @@ export default async function DashboardLayout({
 
   // Effective nav visibility: operational tabs AND setup entities (Settings
   // sub-pages + the `settings` aggregate) all derive from the permission matrix.
-  const access = resolvePermissions(role, dbUser.assignedRole);
+  const access = resolvePermissions(role, dbUser.assignedRole, dbUser.permissionOverrides);
   const navAccess = navAccessFor(access);
 
   const organizationId = dbUser.organizationId;

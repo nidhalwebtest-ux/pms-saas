@@ -9,7 +9,7 @@ import { amountHtml, escHtml, ltr, txt } from "@/lib/pdf/html";
 import { parseLineItem } from "@/lib/pdf/line-item";
 import {
   pdfResponse, renderAmountInWords, renderClosing, renderColumns, renderFacts, renderLetterhead, renderNote,
-  renderParty, renderPdfDocument, renderRows, renderSection, renderSummary, renderTable, renderTotals,
+  renderParty, renderPdfDocument, renderRows, renderSection, renderSummary, renderTable, renderTerms, renderTotals,
   type PdfTableRow, type StatusTone, type TotalsRow,
 } from "@/lib/pdf/shell";
 
@@ -66,7 +66,9 @@ export async function GET(
     return new Response("Invoice not found", { status: 404 });
   }
 
-  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const status = statusOf(invoice);
+  const final = status !== "draft" && status !== "cancelled";
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId, { stamp: final }), getPdfI18n()]);
   const { t, bi, biCur, code } = i18n;
   const { tenant, reservation, lineItems: lines } = invoice;
 
@@ -79,7 +81,6 @@ export async function GET(
   const paid     = Number(invoice.amountPaid);
   const credited = Number(invoice.creditedAmount);
   const balance  = Number(invoice.balanceDue);
-  const status   = statusOf(invoice);
   const settled  = status === "paid";
 
   // ── Lines ─────────────────────────────────────────────────────────────────
@@ -126,7 +127,7 @@ export async function GET(
     i18n,
     brand,
     title: invoice.invoiceNumber,
-    watermark: status === "draft" || status === "cancelled" ? bi(`invoices.statuses.${status}`) : undefined,
+    watermark: final ? undefined : bi(`invoices.statuses.${status}`),
     body: [
       renderLetterhead({ brand, i18n, title, status: { label: t(`invoices.statuses.${status}`), tone: TONE[status] }, showVatNumber: tax > 0 }),
       renderFacts(i18n, [
@@ -183,11 +184,12 @@ export async function GET(
             })),
           }))
         : "",
+      renderTerms(i18n, brand.invoiceTerms),
       renderClosing({
         brand,
         i18n,
         message: bi("invoices.print.thankYou"),
-        signatures: [{ label: bi("pdfs.common.customerSignature") }, { label: bi("pdfs.common.authorizedSignature") }],
+        signatures: [{ label: bi("pdfs.common.customerSignature") }, { label: bi("pdfs.common.authorizedSignature"), stamp: brand.stamp }],
       }),
     ],
   });

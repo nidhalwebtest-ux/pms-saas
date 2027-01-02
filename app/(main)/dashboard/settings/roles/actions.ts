@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireOrgUser } from "@/lib/tenant";
-import { hasAccess } from "@/lib/access";
-import { normalizeMatrix, type PermissionMap } from "@/lib/rbac";
+import { getSessionAccess, hasAccess } from "@/lib/access";
+import { exceeds, normalizeMatrix, type PermissionMap } from "@/lib/rbac";
 
 export type RoleResult =
   | { ok: true; id?: string }
@@ -16,6 +16,12 @@ async function guard() {
   return actor;
 }
 
+/** Only the owner may create or change a role that allows more than the editor has. */
+async function grantsTooMuch(permissions: unknown): Promise<boolean> {
+  const access = await getSessionAccess();
+  return !access || (!access.isOwner && exceeds(normalizeMatrix(permissions), access.perms));
+}
+
 /** Create a new custom role (blank or seeded from a template matrix). */
 export async function createRole(input: {
   name: string;
@@ -24,6 +30,8 @@ export async function createRole(input: {
 }): Promise<RoleResult> {
   let actor;
   try { actor = await guard(); } catch { return { ok: false, error: "forbidden" }; }
+
+  if (await grantsTooMuch(input.permissions)) return { ok: false, error: "exceeds_own" };
 
   const name = input.name?.trim();
   if (!name) return { ok: false, error: "name_required" };
@@ -60,6 +68,7 @@ export async function duplicateRole(sourceId: string, newName: string): Promise<
 
   const src = await prisma.role.findUnique({ where: { id: sourceId }, select: { organizationId: true, permissions: true } });
   if (!src || src.organizationId !== actor.organizationId) return { ok: false, error: "not_found" };
+  if (await grantsTooMuch(src.permissions)) return { ok: false, error: "exceeds_own" };
 
   const dup = await prisma.role.findFirst({
     where: { organizationId: actor.organizationId, name: { equals: name, mode: "insensitive" } },
@@ -97,6 +106,7 @@ export async function updateRole(input: {
   });
   if (!role || role.organizationId !== actor.organizationId) return { ok: false, error: "not_found" };
   if (role.isSystem) return { ok: false, error: "system_readonly" };
+  if (await grantsTooMuch(input.permissions)) return { ok: false, error: "exceeds_own" };
 
   const name = input.name?.trim();
   if (!name) return { ok: false, error: "name_required" };

@@ -306,7 +306,9 @@
         "oauth_error": "Google sign-in failed. Please try again.",
         "auth_error": "Authentication link is invalid or expired. Please try again.",
         "server_error": "Something went wrong on our end. Please try again later.",
-        "session_expired": "Your session expired due to inactivity. Please sign in again."
+        "session_expired": "Your session expired due to inactivity. Please sign in again.",
+        "session_ended": "Your session has ended. Please sign in again.",
+        "account_disabled": "This account has been deactivated. Please contact your manager."
       },
       "terms": "By creating an account you agree to our <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
       "serverWarnings": {
@@ -5125,29 +5127,22 @@
     },
     "team": {
       "header": {
-        "title": "Team Management",
-        "description": "Invite staff and manage their access levels."
+        "title": "Team",
+        "description": "Your employees, their details and what each one can access.",
+        "invite": "Invite employee",
+        "roles": "Roles"
       },
       "buildings": {
         "title": "Building access",
         "allBuildings": "All buildings",
         "specific": "Specific buildings",
         "count": "{count, plural, one {# building} other {# buildings}}",
-        "edit": "Edit building access",
         "noBuildings": "No buildings yet.",
-        "save": "Save",
-        "cancel": "Cancel",
-        "saved": "Building access updated",
-        "error": "Could not update building access."
-      },
-      "stats": {
-        "total": "Total Staff",
-        "admin": "Admin",
-        "receptionist": "Receptionist",
-        "accountant": "Accountant"
+        "allHint": "Includes buildings added later",
+        "specificHint": "Only the ones you choose"
       },
       "inviteCard": {
-        "title": "Invite Team Member"
+        "title": "Invite an employee"
       },
       "invite": {
         "emailLabel": "Email Address",
@@ -5155,60 +5150,24 @@
         "roleLabel": "Role",
         "expiryNote": "An invitation link valid for <b>72 hours</b> will be sent to their email.",
         "sendButton": "Send Invite",
-        "sending": "Sending…",
-        "sentToast": "Invitation sent to {email}."
+        "sentToast": "Invitation sent to {email}.",
+        "subtitle": "They will choose their own password.",
+        "savedNotSent": "The invitation for {email} was saved, but the email could not be sent. Try sending it again from the list."
       },
       "pending": {
-        "title": "Pending Invitations",
         "invitedBy": "Invited by {name}",
-        "expired": "Expired",
-        "hoursMinutesLeft": "{hours}h {minutes}m left",
-        "minutesLeft": "{minutes}m left",
         "resendTitle": "Resend invitation",
         "cancelTitle": "Cancel invitation",
-        "cancelConfirm": "Cancel?",
-        "yes": "Yes",
-        "no": "No",
         "cancelDialogTitle": "Cancel invitation?",
         "cancelDialogDescription": "The invitation sent to {email} will be voided. You can invite them again later.",
         "cancelDialogConfirm": "Cancel invitation",
-        "cancelDialogKeep": "Keep invitation"
-      },
-      "permissions": {
-        "title": "Role Permissions",
-        "admin": {
-          "label": "Admin",
-          "perm1": "All properties & units",
-          "perm2": "All tenants & reservations",
-          "perm3": "All payments & expenses",
-          "perm4": "Team management"
-        },
-        "receptionist": {
-          "label": "Receptionist",
-          "perm1": "View properties",
-          "perm2": "Manage tenants",
-          "perm3": "Manage reservations",
-          "perm4": "Record payments"
-        },
-        "accountant": {
-          "label": "Accountant",
-          "perm1": "View dashboard",
-          "perm2": "Record payments",
-          "perm3": "Manage expenses",
-          "perm4": "Cannot access tenants or reservations"
-        }
+        "cancelDialogKeep": "Keep invitation",
+        "copyLink": "Copy invitation link",
+        "linkCopied": "Invitation link copied",
+        "cancelled": "Invitation cancelled"
       },
       "staff": {
-        "title": "Staff Accounts",
-        "hint": "Click ✏ to change a member's role",
         "you": "You",
-        "changeRoleTitle": "Change role",
-        "removeTitle": "Remove member",
-        "saveTitle": "Save",
-        "cancelTitle": "Cancel",
-        "removeConfirm": "Remove?",
-        "yes": "Yes",
-        "no": "No",
         "removeDialogTitle": "Remove team member?",
         "removeDialogDescription": "{name} will lose access to this organization. You can invite them again later.",
         "removeDialogConfirm": "Remove",
@@ -5217,17 +5176,102 @@
       "errors": {
         "noPermission": "You do not have permission to invite team members.",
         "emailRequired": "Email address is required.",
-        "invalidRole": "Invalid role selected.",
-        "ownerOnlyAdmin": "Only the Owner can invite an Admin.",
         "alreadyMember": "This email is already a member of your team.",
         "pendingExists": "A pending invitation already exists for this email.",
         "ownerOnlyChangeRoles": "Only the Owner can change roles.",
-        "cannotChangeOwnRole": "You cannot change your own role.",
+        "cannotChangeOwnRole": "You cannot change your own access.",
         "memberNotFound": "Member not found.",
-        "ownerCannotChange": "The Owner role cannot be changed.",
-        "ownerOnlyRemove": "Only the Owner can remove members.",
-        "cannotRemoveSelf": "You cannot remove yourself.",
-        "ownerCannotRemove": "The Owner account cannot be removed."
+        "ownerCannotChange": "The owner account cannot be changed.",
+        "ownerOnlyRemove": "Only the owner can deactivate or remove employees.",
+        "cannotRemoveSelf": "You cannot do this to your own account.",
+        "ownerCannotRemove": "The owner account cannot be deactivated or removed.",
+        "emailInvalid": "Enter a valid email address.",
+        "roleNotAllowed": "You cannot give this role.",
+        "pickBuildings": "Choose at least one building you have access to.",
+        "memberDeactivated": "This person is already in your team but deactivated. Reactivate them from the list.",
+        "inviteNotFound": "Invitation not found.",
+        "noEdit": "You do not have permission to edit this employee.",
+        "firstNameRequired": "First name is required.",
+        "tooLong": "One of the fields is too long.",
+        "phoneInvalid": "Enter a valid phone number.",
+        "hasRecords": "This employee has recorded work and cannot be deleted. Deactivate them instead.",
+        "generic": "Something went wrong. Please try again."
+      },
+      "tabs": {
+        "all": "All",
+        "active": "Active",
+        "invited": "Invited",
+        "deactivated": "Deactivated"
+      },
+      "status": {
+        "active": "Active",
+        "invited": "Invited",
+        "expired": "Invitation expired",
+        "deactivated": "Deactivated"
+      },
+      "fields": {
+        "firstName": "First name",
+        "lastName": "Last name",
+        "jobTitle": "Job title",
+        "phone": "Phone",
+        "email": "Email",
+        "role": "Role",
+        "buildings": "Buildings"
+      },
+      "list": {
+        "employee": "Employee",
+        "lastSeen": "Last sign-in",
+        "status": "Status",
+        "search": "Search by name, email, phone or job title",
+        "allRoles": "All roles",
+        "empty": "No employees found",
+        "edit": "View and edit",
+        "view": "View",
+        "never": "Never",
+        "validUntil": "Valid until {date}",
+        "expiredOn": "Expired {date}",
+        "exceptions": "{count, plural, one {# personal exception} other {# personal exceptions}}"
+      },
+      "detail": {
+        "back": "Back to team",
+        "joined": "Joined",
+        "reservations": "Reservations created",
+        "invoices": "Invoices created",
+        "payments": "Payments received",
+        "expenses": "Expenses submitted",
+        "detailsTitle": "Employee details",
+        "emailHint": "The email is used to sign in and cannot be changed here.",
+        "saved": "Employee details saved"
+      },
+      "access": {
+        "title": "Access and permissions",
+        "hint": "Choose a role, then change any permission for this person only.",
+        "ownNote": "You cannot change your own access.",
+        "ownerOnlyNote": "Only the owner can change roles and permissions.",
+        "ownerNote": "The owner has full access to everything. This cannot be changed.",
+        "permissions": "Permissions",
+        "sameAsRole": "Same as the role",
+        "reset": "Reset to role",
+        "save": "Save access",
+        "saved": "Access updated"
+      },
+      "account": {
+        "title": "Account",
+        "deactivate": "Deactivate",
+        "reactivate": "Reactivate",
+        "remove": "Remove permanently",
+        "deactivateTitle": "Deactivate {name}?",
+        "deactivateBody": "They are signed out immediately and cannot sign in again. Their past work keeps their name, and you can reactivate them at any time.",
+        "reactivateBody": "They can sign in again with the same password and the same access.",
+        "removeBody": "Deletes the account. Only possible for someone with no recorded work.",
+        "removeBlocked": "This employee has recorded work, so the account cannot be deleted. Deactivate it instead.",
+        "deactivated": "Employee deactivated",
+        "reactivated": "Employee reactivated",
+        "removed": "Employee removed"
+      },
+      "common": {
+        "cancel": "Cancel",
+        "save": "Save"
       }
     },
     "profile": {
@@ -5515,7 +5559,8 @@
         "not_found": "Role not found.",
         "system_readonly": "Standard roles can't be edited.",
         "role_in_use": "Reassign members before deleting this role.",
-        "generic": "Something went wrong. Please try again."
+        "generic": "Something went wrong. Please try again.",
+        "exceeds_own": "You cannot give a role more access than you have yourself."
       },
       "allOn": "All on",
       "allOff": "All off",
@@ -5541,7 +5586,9 @@
         "resCancel": "Cancel reservation",
         "resNoShow": "Mark no-show",
         "returnApprove": "Approve return"
-      }
+      },
+      "changedFromRole": "Changed",
+      "changedCount": "{count, plural, one {# change} other {# changes}}"
     },
     "organization": {
       "title": "Organization",
@@ -5576,6 +5623,27 @@
         "showSignature": "Show signature lines",
         "showPaymentHistory": "Show payment history (invoice & receipt)",
         "showNotes": "Show notes section"
+      },
+      "details": {
+        "nameAr": "Company name (Arabic)",
+        "crNumber": "CR number",
+        "heading": "Terms and stamp",
+        "subtitle": "Printed on your PDFs. Anything you leave empty does not appear.",
+        "invoiceTerms": "Invoice terms (English)",
+        "invoiceTermsAr": "Invoice terms (Arabic)",
+        "invoiceTermsPlaceholder": "e.g. Bank details and when payment is due",
+        "invoiceTermsArPlaceholder": "مثال: بيانات الحساب البنكي وموعد السداد",
+        "reservationTerms": "Reservation terms (English)",
+        "reservationTermsAr": "Reservation terms (Arabic)",
+        "reservationTermsPlaceholder": "e.g. Cancellation rules and check-in times",
+        "reservationTermsArPlaceholder": "مثال: شروط الإلغاء وأوقات الدخول",
+        "stamp": "Stamp or signature",
+        "stampUpload": "Upload image",
+        "stampChange": "Change image",
+        "stampRemove": "Remove image",
+        "stampHint": "PNG, JPG or WebP, up to 1 MB. Printed automatically on invoices, receipts, credit notes and reservations when signature lines are shown. Never on drafts or cancelled documents.",
+        "stampTooLarge": "The image must be 1 MB or smaller.",
+        "stampFailed": "The stamp image could not be saved. Use a PNG, JPG or WebP image up to 1 MB."
       }
     },
     "reservations": {
@@ -6140,6 +6208,8 @@
   },
   "pdfs": {
     "common": {
+      "crNumber": "CR No.",
+      "terms": "Terms and conditions",
       "omr": "OMR",
       "amountInWords": "Amount in words",
       "authorizedSignature": "Authorised signature and stamp",
@@ -7328,7 +7398,35 @@
     "back": "Back",
     "cancel": "Cancel",
     "next": "Continue",
-    "history": "Import history",
+    "history": {
+      "title": "Import history",
+      "subtitle": "Past imports for this organization.",
+      "empty": "No imports yet.",
+      "columns": {
+        "date": "Date",
+        "recordType": "Type",
+        "file": "File",
+        "counts": "Rows",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "downloadOriginal": "Original file",
+      "downloadErrors": "Error file",
+      "undo": "Undo",
+      "undoNotAvailable": "Not available",
+      "reimport": "Re-import failed rows",
+      "reimportOf": "Re-import of {jobId}",
+      "status": {
+        "PENDING": "Pending",
+        "VALIDATING": "Validating",
+        "READY": "Ready",
+        "RUNNING": "Running",
+        "COMPLETED": "Completed",
+        "COMPLETED_WITH_ERRORS": "Completed with errors",
+        "FAILED": "Failed",
+        "CANCELLED": "Cancelled"
+      }
+    },
     "recordTypes": {
       "BUILDINGS": "Buildings",
       "UNITS": "Units",
@@ -7441,35 +7539,6 @@
       "viewRecords": "View imported {recordType}",
       "startAnother": "Start another import",
       "backToHistory": "Back to import history"
-    },
-    "history": {
-      "title": "Import history",
-      "subtitle": "Past imports for this organization.",
-      "empty": "No imports yet.",
-      "columns": {
-        "date": "Date",
-        "recordType": "Type",
-        "file": "File",
-        "counts": "Rows",
-        "status": "Status",
-        "actions": "Actions"
-      },
-      "downloadOriginal": "Original file",
-      "downloadErrors": "Error file",
-      "undo": "Undo",
-      "undoNotAvailable": "Not available",
-      "reimport": "Re-import failed rows",
-      "reimportOf": "Re-import of {jobId}",
-      "status": {
-        "PENDING": "Pending",
-        "VALIDATING": "Validating",
-        "READY": "Ready",
-        "RUNNING": "Running",
-        "COMPLETED": "Completed",
-        "COMPLETED_WITH_ERRORS": "Completed with errors",
-        "FAILED": "Failed",
-        "CANCELLED": "Cancelled"
-      }
     },
     "undo": {
       "confirmTitle": "Undo this import?",

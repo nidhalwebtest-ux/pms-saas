@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { forbiddenIfNo } from "@/lib/access";
+import { forbiddenIfNo, ownExpensesOnly } from "@/lib/access";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 import { getEffectivePropertyIds } from "@/lib/property-scope";
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   };
 
   // Role-based: STAFF sees only own expenses
-  if (orgUser.role === "STAFF") {
+  if (await ownExpensesOnly()) {
     where.submittedById = orgUser.userId;
   }
 

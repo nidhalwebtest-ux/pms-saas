@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { forbiddenIfNo } from "@/lib/access";
+import { forbiddenIfNo, ownExpensesOnly } from "@/lib/access";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 
@@ -31,7 +31,7 @@ export async function GET(
   }
 
   // STAFF can only see own expenses
-  if (orgUser.role === "STAFF" && expense.submittedById !== orgUser.userId) {
+  if (expense.submittedById !== orgUser.userId && (await ownExpensesOnly())) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }
 

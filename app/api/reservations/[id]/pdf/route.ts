@@ -8,8 +8,8 @@ import { DISPLAY_STATUS_KEY, getPdfI18n } from "@/lib/pdf-i18n";
 import { getPdfBranding } from "@/lib/pdf/branding";
 import { amountHtml, escHtml, ltr, txt } from "@/lib/pdf/html";
 import {
-  pdfResponse, renderClosing, renderColumns, renderFacts, renderLetterhead, renderNote, renderParty,
-  renderPdfDocument, renderRows, renderSection, renderSummary, renderTable, renderTotals,
+  orgName, pdfResponse, renderClosing, renderColumns, renderFacts, renderLetterhead, renderNote, renderParty,
+  renderPdfDocument, renderRows, renderSection, renderSummary, renderTable, renderTerms, renderTotals,
   type StatusTone, type TotalsRow,
 } from "@/lib/pdf/shell";
 
@@ -64,7 +64,7 @@ export async function GET(
     return new Response("Reservation not found", { status: 404 });
   }
 
-  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId, { stamp: r.status !== "CANCELLED" && r.status !== "NO_SHOW" }), getPdfI18n()]);
   const { t, bi, biCur, code } = i18n;
   const statusKey = DISPLAY_STATUS_KEY[getDisplayStatus(r.status as StoredStatus, r.startDate, r.endDate).label];
 
@@ -203,11 +203,12 @@ export async function GET(
             })),
           }))
         : "",
+      renderTerms(i18n, brand.reservationTerms),
       renderClosing({
         brand,
         i18n,
-        message: bi("pdfs.reservation.footer.thankYou", { name: brand.orgName }),
-        signatures: [{ label: bi("pdfs.reservation.signatures.guestSignature") }, { label: bi("pdfs.common.authorizedSignature") }],
+        message: bi("pdfs.reservation.footer.thankYou", { name: orgName(brand, i18n.locale) }, { name: orgName(brand, i18n.otherLocale) }),
+        signatures: [{ label: bi("pdfs.reservation.signatures.guestSignature") }, { label: bi("pdfs.common.authorizedSignature"), stamp: brand.stamp }],
       }),
     ],
   });

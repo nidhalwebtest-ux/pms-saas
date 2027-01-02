@@ -1,33 +1,38 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { getTranslations } from "next-intl/server";
-import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { prisma } from "@/lib/prisma";
-import { can, ROLE_LABELS } from "@/lib/permissions";
+import { ROLE_LABELS } from "@/lib/permissions";
+import { getSessionAccess, type SessionAccess } from "@/lib/access";
+import { getSessionUser } from "@/lib/current-user";
+import { getSessionAccessibleProperties } from "@/lib/property-scope";
+import { DEFAULT_MATRICES, exceeds, normalizeMatrix, overridesFrom, resolvePermissions, type PermissionLevel, type PermissionMap } from "@/lib/rbac";
 import { sendInvitationEmail } from "@/lib/email";
 import { planLimitMessage } from "@/lib/subscription";
-import type { UserRole } from "@prisma/client";
+import { deactivateUser, memberRecords, reactivateUser } from "@/lib/team";
+import type { Prisma, UserRole } from "@prisma/client";
 
 const INVITE_EXPIRY_MS = 72 * 60 * 60 * 1000; // 72 hours
+const TEAM_PATH = "/dashboard/settings/team";
+
+export type TeamResult = { ok: true; message?: string } | { ok: false; error: string };
+
+// Rules (checked here, not only hidden in the UI):
+//  - inviting needs team CREATE; editing details and buildings needs team EDIT
+//  - role, personal permissions, deactivate and remove: the owner only
+//  - nobody changes their own access, and the owner account is never changed by others
+//  - someone who is not the owner can never give more access than they have themselves
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
-async function getCallerWithOrg() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+const tErr = () => getTranslations("settings.team.errors");
 
-  const dbUser = await prisma.user.findUnique({
-    where:  { id: user.id },
-    select: { id: true, organizationId: true, role: true, firstName: true },
-  });
-  if (!dbUser?.organizationId) redirect("/onboarding");
-
-  return { authId: user.id, ...dbUser, organizationId: dbUser.organizationId };
+async function allowed(level: PermissionLevel): Promise<SessionAccess | null> {
+  const access = await getSessionAccess();
+  return access?.can("team", level) ? access : null;
 }
 
 async function getOrigin(): Promise<string> {
@@ -37,267 +42,251 @@ async function getOrigin(): Promise<string> {
   return `${proto}://${host}`;
 }
 
-// ── Send invitation ───────────────────────────────────────────────────────────
-
-export async function sendInvitation(
-  _prev: { error?: string; success?: string },
-  formData: FormData,
-): Promise<{ error?: string; success?: string }> {
-  const tErr   = await getTranslations("settings.team.errors");
-  const tInv   = await getTranslations("settings.team.invite");
-  const caller = await getCallerWithOrg();
-
-  if (!can(caller.role, "manageTeam")) {
-    return { error: tErr("noPermission") };
-  }
-
-  const email = (formData.get("email") as string)?.trim().toLowerCase();
-  const role  = formData.get("role") as UserRole;
-
-  if (!email) return { error: tErr("emailRequired") };
-  if (!["MANAGER", "STAFF", "ACCOUNTANT"].includes(role)) {
-    return { error: tErr("invalidRole") };
-  }
-  // Only OWNER can invite MANAGER (Admin)
-  if (role === "MANAGER" && caller.role !== "OWNER") {
-    return { error: tErr("ownerOnlyAdmin") };
-  }
-
-  // Already a member?
-  const existing = await prisma.user.findFirst({
-    where: { email, organizationId: caller.organizationId },
-  });
-  if (existing) return { error: tErr("alreadyMember") };
-
-  // Already has a pending (non-cancelled, non-expired) invite?
-  const pending = await prisma.invitation.findFirst({
-    where: {
-      email,
-      organizationId: caller.organizationId,
-      usedAt:      null,
-      cancelledAt: null,
-      expiresAt:   { gt: new Date() },
+function findMember(access: SessionAccess, id: string) {
+  return prisma.user.findFirst({
+    where: { id, organizationId: access.organizationId },
+    select: {
+      id: true, role: true, deactivatedAt: true, permissionOverrides: true,
+      assignedRole: { select: { key: true, permissions: true } },
+      assignedProperties: { select: { propertyId: true } },
     },
   });
-  if (pending) return { error: tErr("pendingExists") };
-
-  // Subscription seat limit (members + pending invitations).
-  const limitMsg = await planLimitMessage(caller.organizationId, "users");
-  if (limitMsg) return { error: limitMsg };
-
-  // Get org name for the email
-  const org = await prisma.organization.findUnique({
-    where:  { id: caller.organizationId },
-    select: { name: true },
-  });
-
-  const invitation = await prisma.invitation.create({
-    data: {
-      email,
-      role,
-      organizationId: caller.organizationId,
-      invitedById:    caller.id,
-      expiresAt:      new Date(Date.now() + INVITE_EXPIRY_MS),
-    },
-  });
-
-  const origin    = await getOrigin();
-  const inviteUrl = `${origin}/invite/${invitation.token}`;
-
-  try {
-    await sendInvitationEmail(
-      email,
-      inviteUrl,
-      caller.firstName ?? "Your team admin",
-      org?.name ?? "Binaya",
-      ROLE_LABELS[role],
-    );
-  } catch (err) {
-    console.error("[sendInvitation] email failed:", err);
-    // Don't block — invitation is saved, user can resend
-  }
-
-  revalidatePath("/dashboard/settings/team");
-  return { success: tInv("sentToast", { email }) };
 }
 
-// ── Resend invitation ─────────────────────────────────────────────────────────
-
-export async function resendInvitation(invitationId: string): Promise<{ error?: string } | void> {
-  const caller = await getCallerWithOrg();
-  if (!can(caller.role, "manageTeam")) return;
-
-  const invite = await prisma.invitation.findUnique({
-    where:   { id: invitationId },
-    include: { organization: { select: { name: true } } },
+/** A role of this organization that the caller may hand out, or null. */
+async function assignableRole(access: SessionAccess, roleId: string) {
+  const role = await prisma.role.findFirst({
+    where: { id: roleId, organizationId: access.organizationId },
+    select: { id: true, key: true, name: true, permissions: true },
   });
-  if (!invite || invite.organizationId !== caller.organizationId) return;
-  if (invite.usedAt || invite.cancelledAt) return;
+  if (!role || role.key === "OWNER") return null;
+  const perms = role.key ? normalizeMatrix(DEFAULT_MATRICES[role.key as keyof typeof DEFAULT_MATRICES]) : normalizeMatrix(role.permissions);
+  if (!access.isOwner && (role.key === "MANAGER" || exceeds(perms, access.perms))) return null;
+  // A custom role has no fixed old-style role behind it: the lowest one is used, and the
+  // permission grid decides everything else.
+  return { ...role, perms, enumRole: (role.key ?? "STAFF") as UserRole };
+}
+
+/** Validated building ids ([] = all buildings), or null when the choice is not allowed. */
+async function pickBuildings(access: SessionAccess, input: { all: boolean; propertyIds: string[] }): Promise<string[] | null> {
+  const mine = await getSessionAccessibleProperties(); // null = the caller sees every building
+  if (input.all) return mine === null ? [] : null;
+  const ids = [...new Set(input.propertyIds)];
+  if (!ids.length || (mine && ids.some((id) => !mine.includes(id)))) return null;
+  const found = await prisma.property.count({ where: { organizationId: access.organizationId, id: { in: ids } } });
+  return found === ids.length ? ids : null;
+}
+
+const setBuildings = (userId: string, ids: string[]): Prisma.PrismaPromise<unknown>[] => [
+  prisma.propertyAssignment.deleteMany({ where: { userId } }),
+  prisma.propertyAssignment.createMany({ data: ids.map((propertyId) => ({ userId, propertyId })), skipDuplicates: true }),
+];
+
+function refresh(memberId?: string) {
+  revalidatePath(TEAM_PATH);
+  if (memberId) revalidatePath(`${TEAM_PATH}/${memberId}`);
+}
+
+// ── Invitations ───────────────────────────────────────────────────────────────
+
+export async function sendInvitation(input: {
+  email: string; roleId: string; all: boolean; propertyIds: string[];
+}): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await allowed("CREATE");
+  if (!access) return { ok: false, error: t("noPermission") };
+
+  const email = String(input.email ?? "").trim().toLowerCase();
+  if (!email) return { ok: false, error: t("emailRequired") };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: t("emailInvalid") };
+
+  const role = await assignableRole(access, input.roleId);
+  if (!role) return { ok: false, error: t("roleNotAllowed") };
+  const buildings = await pickBuildings(access, input);
+  if (!buildings) return { ok: false, error: t("pickBuildings") };
+
+  const orgId = access.organizationId;
+  const existing = await prisma.user.findFirst({ where: { email, organizationId: orgId }, select: { deactivatedAt: true } });
+  if (existing) return { ok: false, error: t(existing.deactivatedAt ? "memberDeactivated" : "alreadyMember") };
+
+  const pending = await prisma.invitation.findFirst({
+    where: { email, organizationId: orgId, usedAt: null, cancelledAt: null, expiresAt: { gt: new Date() } },
+    select: { id: true },
+  });
+  if (pending) return { ok: false, error: t("pendingExists") };
+
+  // Subscription seat limit (active members + pending invitations).
+  const limitMsg = await planLimitMessage(orgId, "users");
+  if (limitMsg) return { ok: false, error: limitMsg };
+
+  const invite = await prisma.invitation.create({
+    data: {
+      email, role: role.enumRole, roleId: role.id, propertyIds: buildings,
+      organizationId: orgId, invitedById: access.userId,
+      expiresAt: new Date(Date.now() + INVITE_EXPIRY_MS),
+    },
+    select: { token: true },
+  });
+  const sent = await emailInvite(email, invite.token, role.key ? ROLE_LABELS[role.enumRole] : role.name);
+  refresh();
+  const tInv = await getTranslations("settings.team.invite");
+  return { ok: true, message: tInv(sent ? "sentToast" : "savedNotSent", { email }) };
+}
+
+async function emailInvite(email: string, token: string, roleLabel: string): Promise<boolean> {
+  const me = await getSessionUser();
+  try {
+    await sendInvitationEmail(email, `${await getOrigin()}/invite/${token}`, me?.firstName ?? "Your team admin", me?.organization?.name ?? "Binaya", roleLabel);
+    return true;
+  } catch (err) {
+    console.error("[team] invitation email failed:", err); // the invitation is saved and can be sent again
+    return false;
+  }
+}
+
+export async function resendInvitation(invitationId: string): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await allowed("CREATE");
+  if (!access) return { ok: false, error: t("noPermission") };
+
+  const invite = await prisma.invitation.findFirst({
+    where: { id: invitationId, organizationId: access.organizationId, usedAt: null, cancelledAt: null },
+    select: { id: true, email: true, token: true, role: true, expiresAt: true, assignedRole: { select: { key: true, name: true } } },
+  });
+  if (!invite) return { ok: false, error: t("inviteNotFound") };
 
   // Reviving an EXPIRED invitation takes a seat again → subscription seat limit.
   if (invite.expiresAt <= new Date()) {
-    const limitMsg = await planLimitMessage(caller.organizationId, "users");
-    if (limitMsg) return { error: limitMsg };
+    const limitMsg = await planLimitMessage(access.organizationId, "users");
+    if (limitMsg) return { ok: false, error: limitMsg };
   }
 
-  // Extend expiry by 72h from now
-  const updated = await prisma.invitation.update({
-    where: { id: invitationId },
-    data:  { expiresAt: new Date(Date.now() + INVITE_EXPIRY_MS) },
-  });
-
-  const origin    = await getOrigin();
-  const inviteUrl = `${origin}/invite/${updated.token}`;
-
-  await sendInvitationEmail(
-    invite.email,
-    inviteUrl,
-    caller.firstName ?? "Your team admin",
-    invite.organization.name,
-    ROLE_LABELS[invite.role],
-  ).catch(console.error);
-
-  revalidatePath("/dashboard/settings/team");
+  await prisma.invitation.update({ where: { id: invite.id }, data: { expiresAt: new Date(Date.now() + INVITE_EXPIRY_MS) } });
+  const custom = invite.assignedRole && !invite.assignedRole.key ? invite.assignedRole.name : null;
+  const sent = await emailInvite(invite.email, invite.token, custom ?? ROLE_LABELS[invite.role]);
+  refresh();
+  const tInv = await getTranslations("settings.team.invite");
+  return { ok: true, message: tInv(sent ? "sentToast" : "savedNotSent", { email: invite.email }) };
 }
 
-// ── Cancel invitation ─────────────────────────────────────────────────────────
-
-export async function cancelInvitation(invitationId: string) {
-  const caller = await getCallerWithOrg();
-  if (!can(caller.role, "manageTeam")) return;
-
-  const invite = await prisma.invitation.findUnique({
-    where:  { id: invitationId },
-    select: { organizationId: true },
+export async function cancelInvitation(invitationId: string): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await allowed("CREATE");
+  if (!access) return { ok: false, error: t("noPermission") };
+  const { count } = await prisma.invitation.updateMany({
+    where: { id: invitationId, organizationId: access.organizationId, usedAt: null },
+    data: { cancelledAt: new Date() },
   });
-  if (!invite || invite.organizationId !== caller.organizationId) return;
-
-  await prisma.invitation.update({
-    where: { id: invitationId },
-    data:  { cancelledAt: new Date() },
-  });
-
-  revalidatePath("/dashboard/settings/team");
+  refresh();
+  return count ? { ok: true } : { ok: false, error: t("inviteNotFound") };
 }
 
-// ── Update member role ────────────────────────────────────────────────────────
+// ── Employee details ──────────────────────────────────────────────────────────
 
-export async function updateMemberRole(memberId: string, newRole: UserRole) {
-  const tErr   = await getTranslations("settings.team.errors");
-  const caller = await getCallerWithOrg();
+export async function updateMemberDetails(memberId: string, input: {
+  firstName: string; lastName: string; phone: string; jobTitle: string;
+}): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await allowed("EDIT");
+  if (!access) return { ok: false, error: t("noEdit") };
+  const member = await findMember(access, memberId);
+  if (!member) return { ok: false, error: t("memberNotFound") };
+  if (member.role === "OWNER" && member.id !== access.userId) return { ok: false, error: t("ownerCannotChange") };
 
-  if (!can(caller.role, "changeRoles")) throw new Error(tErr("ownerOnlyChangeRoles"));
-  if (memberId === caller.id) throw new Error(tErr("cannotChangeOwnRole"));
+  const clean = (v: unknown) => String(v ?? "").trim();
+  const firstName = clean(input.firstName), lastName = clean(input.lastName), phone = clean(input.phone), jobTitle = clean(input.jobTitle);
+  if (!firstName) return { ok: false, error: t("firstNameRequired") };
+  if ([firstName, lastName, jobTitle].some((v) => v.length > 80) || phone.length > 30) return { ok: false, error: t("tooLong") };
+  if (phone && !/^[+\d][\d\s()-]{5,}$/.test(phone)) return { ok: false, error: t("phoneInvalid") };
 
-  const target = await prisma.user.findUnique({
-    where:  { id: memberId },
-    select: { role: true, organizationId: true },
-  });
-  if (!target || target.organizationId !== caller.organizationId) throw new Error(tErr("memberNotFound"));
-  if (target.role === "OWNER") throw new Error(tErr("ownerCannotChange"));
-
-  await prisma.user.update({ where: { id: memberId }, data: { role: newRole } });
-  revalidatePath("/dashboard/settings/team");
-}
-
-// ── Assign a role (system or custom) to a member ──────────────────────────────
-
-export async function assignMemberRole(memberId: string, roleId: string) {
-  const tErr   = await getTranslations("settings.team.errors");
-  const caller = await getCallerWithOrg();
-
-  if (!can(caller.role, "changeRoles")) throw new Error(tErr("ownerOnlyChangeRoles"));
-  if (memberId === caller.id) throw new Error(tErr("cannotChangeOwnRole"));
-
-  const target = await prisma.user.findUnique({
-    where:  { id: memberId },
-    select: { role: true, organizationId: true },
-  });
-  if (!target || target.organizationId !== caller.organizationId) throw new Error(tErr("memberNotFound"));
-  if (target.role === "OWNER") throw new Error(tErr("ownerCannotChange"));
-
-  const role = await prisma.role.findUnique({
-    where:  { id: roleId },
-    select: { organizationId: true, key: true },
-  });
-  if (!role || role.organizationId !== caller.organizationId) throw new Error(tErr("memberNotFound"));
-  if (role.key === "OWNER") throw new Error(tErr("ownerCannotChange"));
-
-  // Set the assigned role; for system roles keep the legacy enum in sync so the
-  // existing enum-based settings guards stay correct. Custom roles keep the enum
-  // as a baseline (operational access follows the matrix).
   await prisma.user.update({
-    where: { id: memberId },
-    data: {
-      roleId,
-      ...(role.key ? { role: role.key as UserRole } : {}),
-    },
+    where: { id: member.id },
+    data: { firstName, lastName: lastName || null, phone: phone || null, jobTitle: jobTitle || null },
   });
-  revalidatePath("/dashboard/settings/team");
-  revalidatePath("/dashboard", "layout");
+  refresh(memberId);
+  return { ok: true };
 }
 
-// ── Assign buildings (property scope) to a member ─────────────────────────────
+// ── Access: role, personal permissions, buildings ─────────────────────────────
 
-export async function assignMemberProperties(
-  memberId: string,
-  input: { all: boolean; propertyIds: string[] },
-) {
-  const tErr   = await getTranslations("settings.team.errors");
-  const caller = await getCallerWithOrg();
+/** Role and permissions are applied only for the owner; others with team EDIT can change buildings. */
+export async function updateMemberAccess(memberId: string, input: {
+  roleId?: string; permissions?: PermissionMap; all: boolean; propertyIds: string[];
+}): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await allowed("EDIT");
+  if (!access) return { ok: false, error: t("noEdit") };
+  const member = await findMember(access, memberId);
+  if (!member) return { ok: false, error: t("memberNotFound") };
+  if (member.id === access.userId) return { ok: false, error: t("cannotChangeOwnRole") };
+  if (member.role === "OWNER") return { ok: false, error: t("ownerCannotChange") };
 
-  if (!can(caller.role, "manageTeam")) throw new Error(tErr("ownerOnlyChangeRoles"));
+  if (!access.isOwner) {
+    if (input.roleId !== undefined || input.permissions !== undefined) return { ok: false, error: t("ownerOnlyChangeRoles") };
+    const theirs = resolvePermissions(member.role, member.assignedRole, member.permissionOverrides).perms;
+    if (exceeds(theirs, access.perms)) return { ok: false, error: t("noEdit") };
+    // A caller limited to some buildings can't touch someone who sees others.
+    const mine = await getSessionAccessibleProperties();
+    const now = member.assignedProperties.map((a) => a.propertyId);
+    if (mine && (!now.length || now.some((id) => !mine.includes(id)))) return { ok: false, error: t("noEdit") };
+  }
+  const buildings = await pickBuildings(access, input);
+  if (!buildings) return { ok: false, error: t("pickBuildings") };
 
-  const target = await prisma.user.findUnique({
-    where:  { id: memberId },
-    select: { role: true, organizationId: true },
-  });
-  if (!target || target.organizationId !== caller.organizationId) throw new Error(tErr("memberNotFound"));
-  // Owner is always unrestricted — no point assigning buildings.
-  if (target.role === "OWNER") throw new Error(tErr("ownerCannotChange"));
+  const data: Prisma.UserUncheckedUpdateInput = {};
+  if (access.isOwner) {
+    const role = await assignableRole(access, input.roleId ?? "");
+    if (!role) return { ok: false, error: t("roleNotAllowed") };
+    data.roleId = role.id;
+    data.role = role.enumRole;
+    data.permissionOverrides = overridesFrom(role.perms, input.permissions) as Prisma.InputJsonObject;
+  }
+  await prisma.$transaction([prisma.user.update({ where: { id: member.id }, data }), ...setBuildings(member.id, buildings)]);
+  refresh(memberId);
+  return { ok: true };
+}
 
-  // Validate the chosen properties belong to the org.
-  const valid = input.all
-    ? []
-    : await prisma.property.findMany({
-        where: { organizationId: caller.organizationId, id: { in: input.propertyIds } },
-        select: { id: true },
-      });
-  const validIds = valid.map((p) => p.id);
+// ── Deactivate / reactivate / remove (owner only) ─────────────────────────────
 
+async function ownerTarget(memberId: string) {
+  const t = await tErr();
+  const access = await getSessionAccess();
+  if (!access?.isOwner) return { error: t("ownerOnlyRemove") };
+  const member = await findMember(access, memberId);
+  if (!member) return { error: t("memberNotFound") };
+  if (member.id === access.userId) return { error: t("cannotRemoveSelf") };
+  if (member.role === "OWNER") return { error: t("ownerCannotRemove") };
+  return { access, member };
+}
+
+export async function setMemberActive(memberId: string, active: boolean): Promise<TeamResult> {
+  const t = await tErr();
+  const r = await ownerTarget(memberId);
+  if ("error" in r) return { ok: false, error: r.error as string };
+  if (active === !r.member.deactivatedAt) return { ok: true };
+  if (active) {
+    const limitMsg = await planLimitMessage(r.access.organizationId, "users");
+    if (limitMsg) return { ok: false, error: limitMsg };
+  }
+  const done = active ? await reactivateUser(memberId) : await deactivateUser(memberId);
+  refresh(memberId);
+  return done ? { ok: true } : { ok: false, error: t("generic") };
+}
+
+/** Permanent removal, only for someone with no recorded work; otherwise deactivate. */
+export async function removeTeamMember(memberId: string): Promise<TeamResult> {
+  const t = await tErr();
+  const r = await ownerTarget(memberId);
+  if ("error" in r) return { ok: false, error: r.error as string };
+  if ((await memberRecords(memberId)).total > 0) return { ok: false, error: t("hasRecords") };
+
+  // Database first: if it refuses, the login is still intact.
   await prisma.$transaction([
-    prisma.propertyAssignment.deleteMany({ where: { userId: memberId } }),
-    ...(input.all || validIds.length === 0
-      ? []
-      : [prisma.propertyAssignment.createMany({
-          data: validIds.map((propertyId) => ({ userId: memberId, propertyId })),
-          skipDuplicates: true,
-        })]),
+    prisma.invitation.updateMany({ where: { invitedById: memberId }, data: { invitedById: r.access.userId } }),
+    prisma.user.delete({ where: { id: memberId } }),
   ]);
-
-  revalidatePath("/dashboard/settings/team");
-  revalidatePath("/dashboard", "layout");
-}
-
-// ── Remove team member ────────────────────────────────────────────────────────
-
-export async function removeTeamMember(memberId: string) {
-  const tErr   = await getTranslations("settings.team.errors");
-  const caller = await getCallerWithOrg();
-
-  if (!can(caller.role, "removeTeamMember")) throw new Error(tErr("ownerOnlyRemove"));
-  if (memberId === caller.id) throw new Error(tErr("cannotRemoveSelf"));
-
-  const target = await prisma.user.findUnique({
-    where:  { id: memberId },
-    select: { role: true, organizationId: true },
-  });
-  if (!target || target.organizationId !== caller.organizationId) throw new Error(tErr("memberNotFound"));
-  if (target.role === "OWNER") throw new Error(tErr("ownerCannotRemove"));
-
-  const adminClient = createAdminClient();
-  await adminClient.auth.admin.deleteUser(memberId);
-  await prisma.user.delete({ where: { id: memberId } });
-
-  revalidatePath("/dashboard/settings/team");
+  const { error } = await createAdminClient().auth.admin.deleteUser(memberId);
+  if (error) console.error("[team] login not deleted:", memberId, error.message);
+  refresh();
+  return { ok: true };
 }

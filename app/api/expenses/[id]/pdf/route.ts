@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { ownExpensesOnly } from "@/lib/access";
 import { getPdfI18n } from "@/lib/pdf-i18n";
 import { getPdfBranding } from "@/lib/pdf/branding";
 import { amountHtml, escHtml, ltr, txt } from "@/lib/pdf/html";
@@ -49,7 +50,7 @@ export async function GET(
     return new Response("Expense not found", { status: 404 });
   }
   // STAFF can only access their own expenses (mirror the detail page).
-  if (dbUser.role === "STAFF" && expense.submittedById !== user.id) {
+  if (expense.submittedById !== user.id && (await ownExpensesOnly())) {
     return new Response("Forbidden", { status: 403 });
   }
 

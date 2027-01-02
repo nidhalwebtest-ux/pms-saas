@@ -71,7 +71,7 @@ export async function GET(
     return new Response("Unauthorized", { status: 403 });
   }
 
-  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId, { stamp: true }), getPdfI18n()]);
   const { t, bi, code } = i18n;
 
   const amount = Number(payment.amount);
@@ -124,7 +124,7 @@ export async function GET(
         brand,
         i18n,
         message: payment.isRefund ? undefined : bi("pdfs.receipt.footer.thankYou"),
-        signatures: [{ label: bi("pdfs.common.receivedBy"), name: payment.isRefund ? "" : staff }, { label: bi("pdfs.common.authorizedSignature"), name: "" }],
+        signatures: [{ label: bi("pdfs.common.receivedBy"), name: payment.isRefund ? "" : staff }, { label: bi("pdfs.common.authorizedSignature"), name: "", stamp: brand.stamp }],
       }),
     ],
   });

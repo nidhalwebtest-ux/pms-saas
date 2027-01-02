@@ -223,21 +223,40 @@ export interface ResolvedAccess {
   roleKey: string | null;
 }
 
+/** Only the entries of `raw` that are valid and differ from the role's own matrix. */
+export function overridesFrom(base: PermissionMap, raw: unknown): PermissionMap {
+  const map = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const out: PermissionMap = {};
+  for (const key of ALL_ENTITY_KEYS) {
+    const v = map[key];
+    if (typeof v !== "string" || !(PERMISSION_LEVELS as readonly string[]).includes(v)) continue;
+    if (v !== levelFor(base, key)) out[key] = v as PermissionLevel;
+  }
+  return out;
+}
+
+/** True if `map` grants anything above what `cap` grants. */
+export function exceeds(map: PermissionMap, cap: PermissionMap): boolean {
+  return ALL_ENTITY_KEYS.some((k) => !atLeast(cap, k, levelFor(map, k)));
+}
+
 /**
  * Resolve a user's effective permission map: their assigned custom/system role's
- * matrix when set, otherwise the default matrix for their legacy enum role.
+ * matrix when set, otherwise the default matrix for their legacy enum role, then
+ * their personal exceptions on top.
  * OWNER (enum or assigned role key) always has full access.
  */
 export function resolvePermissions(
   enumRole: string,
   assignedRole?: { key: string | null; permissions: unknown } | null,
+  overrides?: unknown,
 ): ResolvedAccess {
   const roleKey = assignedRole?.key ?? null;
   const isOwner = enumRole === "OWNER" || roleKey === "OWNER";
-  const perms = assignedRole
+  const base = assignedRole
     ? normalizeMatrix(assignedRole.permissions)
     : normalizeMatrix(DEFAULT_MATRICES[(enumRole as SystemRoleKey)] ?? {});
-  return { perms, isOwner, roleKey };
+  return { perms: { ...base, ...overridesFrom(base, overrides) }, isOwner, roleKey };
 }
 
 /** Map a permission map → nav-tab visibility. `settings` is governed elsewhere. */

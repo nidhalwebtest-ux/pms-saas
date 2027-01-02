@@ -77,6 +77,12 @@ export async function login(formData: FormData) {
       redirect(`/verify-email?email=${encodeURIComponent(email)}`);
     }
 
+    // The employee was deactivated (lib/team.ts).
+    if (msg.includes("banned")) {
+      await setAuthFlash({ error: "account_disabled" });
+      redirect("/login");
+    }
+
     // After this failure, did we hit the limit?
     const newCount = recentAttempts.length + 1;
     if (newCount >= MAX_ATTEMPTS) {

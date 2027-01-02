@@ -23,6 +23,7 @@ export default async function InvitePage({
     include: {
       organization: { select: { name: true, logo: true } },
       invitedBy:    { select: { firstName: true, email: true } },
+      assignedRole: { select: { key: true, name: true } },
     },
   });
 
@@ -81,7 +82,7 @@ export default async function InvitePage({
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-slate-400">{t("roleLabel")}</span>
                 <Badge {...getUserRoleBadge(role)} size="sm">
-                  {tRoles(role)}
+                  {invite.assignedRole && !invite.assignedRole.key ? invite.assignedRole.name : tRoles(role)}
                 </Badge>
               </div>
               <span className="text-xs text-slate-500">{t("invitedBy", { name: inviterName })}</span>

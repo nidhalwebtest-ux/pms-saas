@@ -306,7 +306,9 @@
         "oauth_error": "فشل تسجيل الدخول عبر Google. حاول مرة أخرى.",
         "auth_error": "رابط المصادقة غير صالح أو منتهٍ. حاول مرة أخرى.",
         "server_error": "حدث خطأ من جهتنا. حاول مجدداً لاحقاً.",
-        "session_expired": "انتهت جلستك بسبب عدم النشاط. يرجى تسجيل الدخول مجدداً."
+        "session_expired": "انتهت جلستك بسبب عدم النشاط. يرجى تسجيل الدخول مجدداً.",
+        "session_ended": "انتهت جلستك. يرجى تسجيل الدخول مجدداً.",
+        "account_disabled": "تم تعطيل هذا الحساب. يرجى التواصل مع مديرك."
       },
       "terms": "بإنشاء حساب فإنك توافق على <terms>شروط الخدمة</terms> و<privacy>سياسة الخصوصية</privacy>.",
       "serverWarnings": {
@@ -5125,29 +5127,22 @@
     },
     "team": {
       "header": {
-        "title": "إدارة الفريق",
-        "description": "ادعُ أعضاء الفريق وأدر مستويات الوصول الخاصة بهم."
+        "title": "الفريق",
+        "description": "موظفوك وبياناتهم وما يمكن لكل منهم الوصول إليه.",
+        "invite": "دعوة موظف",
+        "roles": "الأدوار"
       },
       "buildings": {
         "title": "صلاحية المباني",
         "allBuildings": "كل المباني",
         "specific": "مبانٍ محددة",
         "count": "{count, plural, zero {# مبنى} one {مبنى واحد} two {مبنيان} few {# مبانٍ} many {# مبنى} other {# مبنى}}",
-        "edit": "تعديل صلاحية المباني",
         "noBuildings": "لا توجد مبانٍ بعد.",
-        "save": "حفظ",
-        "cancel": "إلغاء",
-        "saved": "تم تحديث صلاحية المباني",
-        "error": "تعذّر تحديث صلاحية المباني."
-      },
-      "stats": {
-        "total": "إجمالي الموظفين",
-        "admin": "المدراء",
-        "receptionist": "موظفو الاستقبال",
-        "accountant": "المحاسبون"
+        "allHint": "تشمل المباني المضافة لاحقاً",
+        "specificHint": "المباني التي تختارها فقط"
       },
       "inviteCard": {
-        "title": "دعوة عضو إلى الفريق"
+        "title": "دعوة موظف"
       },
       "invite": {
         "emailLabel": "البريد الإلكتروني",
@@ -5155,60 +5150,24 @@
         "roleLabel": "الدور",
         "expiryNote": "سيتم إرسال رابط دعوة صالح لمدة <b>72 ساعة</b> إلى بريده الإلكتروني.",
         "sendButton": "إرسال الدعوة",
-        "sending": "جارٍ الإرسال…",
-        "sentToast": "تم إرسال الدعوة إلى {email}."
+        "sentToast": "تم إرسال الدعوة إلى {email}.",
+        "subtitle": "سيختار الموظف كلمة المرور بنفسه.",
+        "savedNotSent": "تم حفظ دعوة {email} لكن تعذّر إرسال البريد. حاول إرسالها مجدداً من القائمة."
       },
       "pending": {
-        "title": "الدعوات المعلقة",
         "invitedBy": "بدعوة من {name}",
-        "expired": "منتهية",
-        "hoursMinutesLeft": "متبقٍ {hours}س {minutes}د",
-        "minutesLeft": "متبقٍ {minutes}د",
         "resendTitle": "إعادة إرسال الدعوة",
         "cancelTitle": "إلغاء الدعوة",
-        "cancelConfirm": "إلغاء؟",
-        "yes": "نعم",
-        "no": "لا",
         "cancelDialogTitle": "إلغاء الدعوة؟",
         "cancelDialogDescription": "سيتم إبطال الدعوة المرسلة إلى {email}. يمكنك دعوتهم مرة أخرى لاحقاً.",
         "cancelDialogConfirm": "إلغاء الدعوة",
-        "cancelDialogKeep": "الإبقاء على الدعوة"
-      },
-      "permissions": {
-        "title": "صلاحيات الأدوار",
-        "admin": {
-          "label": "مدير",
-          "perm1": "جميع المباني والوحدات",
-          "perm2": "جميع المستأجرين والحجوزات",
-          "perm3": "جميع المدفوعات والمصروفات",
-          "perm4": "إدارة الفريق"
-        },
-        "receptionist": {
-          "label": "موظف استقبال",
-          "perm1": "عرض المباني",
-          "perm2": "إدارة المستأجرين",
-          "perm3": "إدارة الحجوزات",
-          "perm4": "تسجيل المدفوعات"
-        },
-        "accountant": {
-          "label": "محاسب",
-          "perm1": "عرض لوحة التحكم",
-          "perm2": "تسجيل المدفوعات",
-          "perm3": "إدارة المصروفات",
-          "perm4": "لا يمكنه الوصول إلى المستأجرين أو الحجوزات"
-        }
+        "cancelDialogKeep": "الإبقاء على الدعوة",
+        "copyLink": "نسخ رابط الدعوة",
+        "linkCopied": "تم نسخ رابط الدعوة",
+        "cancelled": "تم إلغاء الدعوة"
       },
       "staff": {
-        "title": "حسابات الموظفين",
-        "hint": "اضغط ✏ لتغيير دور العضو",
         "you": "أنت",
-        "changeRoleTitle": "تغيير الدور",
-        "removeTitle": "حذف العضو",
-        "saveTitle": "حفظ",
-        "cancelTitle": "إلغاء",
-        "removeConfirm": "حذف؟",
-        "yes": "نعم",
-        "no": "لا",
         "removeDialogTitle": "حذف عضو الفريق؟",
         "removeDialogDescription": "سيفقد {name} الوصول إلى هذه المنظمة. يمكنك دعوتهم مرة أخرى لاحقاً.",
         "removeDialogConfirm": "حذف",
@@ -5217,17 +5176,102 @@
       "errors": {
         "noPermission": "ليس لديك صلاحية لدعوة أعضاء الفريق.",
         "emailRequired": "البريد الإلكتروني مطلوب.",
-        "invalidRole": "الدور المختار غير صالح.",
-        "ownerOnlyAdmin": "يمكن للمالك فقط دعوة مدير.",
         "alreadyMember": "هذا البريد الإلكتروني عضو بالفعل في فريقك.",
         "pendingExists": "توجد دعوة معلقة بالفعل لهذا البريد الإلكتروني.",
         "ownerOnlyChangeRoles": "يمكن للمالك فقط تغيير الأدوار.",
-        "cannotChangeOwnRole": "لا يمكنك تغيير دورك الخاص.",
+        "cannotChangeOwnRole": "لا يمكنك تغيير صلاحياتك بنفسك.",
         "memberNotFound": "لم يتم العثور على العضو.",
-        "ownerCannotChange": "لا يمكن تغيير دور المالك.",
-        "ownerOnlyRemove": "يمكن للمالك فقط حذف الأعضاء.",
-        "cannotRemoveSelf": "لا يمكنك حذف نفسك.",
-        "ownerCannotRemove": "لا يمكن حذف حساب المالك."
+        "ownerCannotChange": "لا يمكن تغيير حساب المالك.",
+        "ownerOnlyRemove": "يمكن للمالك فقط تعطيل الموظفين أو حذفهم.",
+        "cannotRemoveSelf": "لا يمكنك تنفيذ ذلك على حسابك.",
+        "ownerCannotRemove": "لا يمكن تعطيل حساب المالك أو حذفه.",
+        "emailInvalid": "أدخل بريداً إلكترونياً صحيحاً.",
+        "roleNotAllowed": "لا يمكنك منح هذا الدور.",
+        "pickBuildings": "اختر مبنى واحداً على الأقل من المباني المتاحة لك.",
+        "memberDeactivated": "هذا الشخص موجود في فريقك لكن حسابه معطّل. أعد تفعيله من القائمة.",
+        "inviteNotFound": "لم يتم العثور على الدعوة.",
+        "noEdit": "ليس لديك صلاحية لتعديل هذا الموظف.",
+        "firstNameRequired": "الاسم الأول مطلوب.",
+        "tooLong": "أحد الحقول طويل جداً.",
+        "phoneInvalid": "أدخل رقم هاتف صحيحاً.",
+        "hasRecords": "لهذا الموظف أعمال مسجلة ولا يمكن حذفه. عطّل حسابه بدلاً من ذلك.",
+        "generic": "حدث خطأ ما. حاول مرة أخرى."
+      },
+      "tabs": {
+        "all": "الكل",
+        "active": "نشط",
+        "invited": "مدعو",
+        "deactivated": "معطّل"
+      },
+      "status": {
+        "active": "نشط",
+        "invited": "مدعو",
+        "expired": "انتهت الدعوة",
+        "deactivated": "معطّل"
+      },
+      "fields": {
+        "firstName": "الاسم الأول",
+        "lastName": "اسم العائلة",
+        "jobTitle": "المسمى الوظيفي",
+        "phone": "الهاتف",
+        "email": "البريد الإلكتروني",
+        "role": "الدور",
+        "buildings": "المباني"
+      },
+      "list": {
+        "employee": "الموظف",
+        "lastSeen": "آخر تسجيل دخول",
+        "status": "الحالة",
+        "search": "ابحث بالاسم أو البريد أو الهاتف أو المسمى الوظيفي",
+        "allRoles": "كل الأدوار",
+        "empty": "لا يوجد موظفون",
+        "edit": "عرض وتعديل",
+        "view": "عرض",
+        "never": "لم يسجل الدخول",
+        "validUntil": "صالحة حتى {date}",
+        "expiredOn": "انتهت {date}",
+        "exceptions": "{count, plural, zero {لا استثناءات} one {استثناء شخصي واحد} two {استثناءان شخصيان} few {# استثناءات شخصية} many {# استثناءً شخصياً} other {# استثناء شخصي}}"
+      },
+      "detail": {
+        "back": "العودة إلى الفريق",
+        "joined": "تاريخ الانضمام",
+        "reservations": "الحجوزات المُنشأة",
+        "invoices": "الفواتير المُنشأة",
+        "payments": "الدفعات المستلمة",
+        "expenses": "المصروفات المقدمة",
+        "detailsTitle": "بيانات الموظف",
+        "emailHint": "يُستخدم البريد الإلكتروني لتسجيل الدخول ولا يمكن تغييره من هنا.",
+        "saved": "تم حفظ بيانات الموظف"
+      },
+      "access": {
+        "title": "الوصول والصلاحيات",
+        "hint": "اختر دوراً، ثم عدّل أي صلاحية لهذا الشخص فقط.",
+        "ownNote": "لا يمكنك تغيير صلاحياتك بنفسك.",
+        "ownerOnlyNote": "يمكن للمالك فقط تغيير الأدوار والصلاحيات.",
+        "ownerNote": "يملك المالك وصولاً كاملاً إلى كل شيء، ولا يمكن تغيير ذلك.",
+        "permissions": "الصلاحيات",
+        "sameAsRole": "مطابقة للدور",
+        "reset": "إعادة إلى صلاحيات الدور",
+        "save": "حفظ الصلاحيات",
+        "saved": "تم تحديث الصلاحيات"
+      },
+      "account": {
+        "title": "الحساب",
+        "deactivate": "تعطيل",
+        "reactivate": "إعادة تفعيل",
+        "remove": "حذف نهائي",
+        "deactivateTitle": "تعطيل حساب {name}؟",
+        "deactivateBody": "يتم تسجيل خروج الموظف فوراً ولا يمكنه الدخول مجدداً. تبقى أعماله السابقة باسمه، ويمكنك إعادة تفعيل الحساب في أي وقت.",
+        "reactivateBody": "يمكن للموظف تسجيل الدخول مجدداً بكلمة المرور والصلاحيات نفسها.",
+        "removeBody": "يحذف الحساب. متاح فقط لمن ليس لديه أي أعمال مسجلة.",
+        "removeBlocked": "لهذا الموظف أعمال مسجلة، لذلك لا يمكن حذف الحساب. عطّله بدلاً من ذلك.",
+        "deactivated": "تم تعطيل الموظف",
+        "reactivated": "تمت إعادة تفعيل الموظف",
+        "removed": "تم حذف الموظف"
+      },
+      "common": {
+        "cancel": "إلغاء",
+        "save": "حفظ"
       }
     },
     "profile": {
@@ -5515,7 +5559,8 @@
         "not_found": "الدور غير موجود.",
         "system_readonly": "لا يمكن تعديل الأدوار القياسية.",
         "role_in_use": "أعد تعيين الأعضاء قبل حذف هذا الدور.",
-        "generic": "حدث خطأ ما. حاول مرة أخرى."
+        "generic": "حدث خطأ ما. حاول مرة أخرى.",
+        "exceeds_own": "لا يمكنك منح دور صلاحيات أكثر مما لديك."
       },
       "allOn": "تفعيل الكل",
       "allOff": "إلغاء الكل",
@@ -5541,7 +5586,9 @@
         "resCancel": "إلغاء الحجز",
         "resNoShow": "تعيين كعدم حضور",
         "returnApprove": "اعتماد مرتجع"
-      }
+      },
+      "changedFromRole": "معدّلة",
+      "changedCount": "{count, plural, zero {لا تعديلات} one {تعديل واحد} two {تعديلان} few {# تعديلات} many {# تعديلاً} other {# تعديل}}"
     },
     "organization": {
       "title": "المؤسسة",
@@ -5576,6 +5623,27 @@
         "showSignature": "إظهار خانات التوقيع",
         "showPaymentHistory": "إظهار سجل الدفعات (الفاتورة والإيصال)",
         "showNotes": "إظهار قسم الملاحظات"
+      },
+      "details": {
+        "nameAr": "اسم الشركة (عربي)",
+        "crNumber": "رقم السجل التجاري",
+        "heading": "الشروط والختم",
+        "subtitle": "تُطبع على ملفات PDF. ما تتركه فارغاً لا يظهر.",
+        "invoiceTerms": "شروط الفاتورة (إنجليزي)",
+        "invoiceTermsAr": "شروط الفاتورة (عربي)",
+        "invoiceTermsPlaceholder": "e.g. Bank details and when payment is due",
+        "invoiceTermsArPlaceholder": "مثال: بيانات الحساب البنكي وموعد السداد",
+        "reservationTerms": "شروط الحجز (إنجليزي)",
+        "reservationTermsAr": "شروط الحجز (عربي)",
+        "reservationTermsPlaceholder": "e.g. Cancellation rules and check-in times",
+        "reservationTermsArPlaceholder": "مثال: شروط الإلغاء وأوقات الدخول",
+        "stamp": "الختم أو التوقيع",
+        "stampUpload": "رفع صورة",
+        "stampChange": "تغيير الصورة",
+        "stampRemove": "إزالة الصورة",
+        "stampHint": "PNG أو JPG أو WebP، حتى 1 ميجابايت. يُطبع تلقائياً على الفواتير والإيصالات والإشعارات الدائنة والحجوزات عند إظهار خانات التوقيع، ولا يُطبع على المسودات أو المستندات الملغاة.",
+        "stampTooLarge": "يجب ألا يتجاوز حجم الصورة 1 ميجابايت.",
+        "stampFailed": "تعذّر حفظ صورة الختم. استخدم صورة PNG أو JPG أو WebP حتى 1 ميجابايت."
       }
     },
     "reservations": {
@@ -6140,6 +6208,8 @@
   },
   "pdfs": {
     "common": {
+      "crNumber": "س.ت",
+      "terms": "الشروط والأحكام",
       "omr": "ر.ع",
       "amountInWords": "المبلغ كتابةً",
       "authorizedSignature": "التوقيع المعتمد والختم",
@@ -7328,7 +7398,35 @@
     "back": "رجوع",
     "cancel": "إلغاء",
     "next": "متابعة",
-    "history": "سجل الاستيراد",
+    "history": {
+      "title": "سجل الاستيراد",
+      "subtitle": "عمليات الاستيراد السابقة لهذه المؤسسة.",
+      "empty": "لا توجد عمليات استيراد بعد.",
+      "columns": {
+        "date": "التاريخ",
+        "recordType": "النوع",
+        "file": "الملف",
+        "counts": "الصفوف",
+        "status": "الحالة",
+        "actions": "إجراءات"
+      },
+      "downloadOriginal": "الملف الأصلي",
+      "downloadErrors": "ملف الأخطاء",
+      "undo": "تراجع",
+      "undoNotAvailable": "غير متاح",
+      "reimport": "إعادة استيراد الصفوف الفاشلة",
+      "reimportOf": "إعادة استيراد لـ {jobId}",
+      "status": {
+        "PENDING": "قيد الانتظار",
+        "VALIDATING": "جارٍ التحقق",
+        "READY": "جاهز",
+        "RUNNING": "جارٍ التنفيذ",
+        "COMPLETED": "مكتمل",
+        "COMPLETED_WITH_ERRORS": "مكتمل مع أخطاء",
+        "FAILED": "فشل",
+        "CANCELLED": "ملغى"
+      }
+    },
     "recordTypes": {
       "BUILDINGS": "المباني",
       "UNITS": "الوحدات",
@@ -7441,35 +7539,6 @@
       "viewRecords": "عرض {recordType} المستوردة",
       "startAnother": "بدء استيراد جديد",
       "backToHistory": "العودة إلى سجل الاستيراد"
-    },
-    "history": {
-      "title": "سجل الاستيراد",
-      "subtitle": "عمليات الاستيراد السابقة لهذه المؤسسة.",
-      "empty": "لا توجد عمليات استيراد بعد.",
-      "columns": {
-        "date": "التاريخ",
-        "recordType": "النوع",
-        "file": "الملف",
-        "counts": "الصفوف",
-        "status": "الحالة",
-        "actions": "إجراءات"
-      },
-      "downloadOriginal": "الملف الأصلي",
-      "downloadErrors": "ملف الأخطاء",
-      "undo": "تراجع",
-      "undoNotAvailable": "غير متاح",
-      "reimport": "إعادة استيراد الصفوف الفاشلة",
-      "reimportOf": "إعادة استيراد لـ {jobId}",
-      "status": {
-        "PENDING": "قيد الانتظار",
-        "VALIDATING": "جارٍ التحقق",
-        "READY": "جاهز",
-        "RUNNING": "جارٍ التنفيذ",
-        "COMPLETED": "مكتمل",
-        "COMPLETED_WITH_ERRORS": "مكتمل مع أخطاء",
-        "FAILED": "فشل",
-        "CANCELLED": "ملغى"
-      }
     },
     "undo": {
       "confirmTitle": "التراجع عن هذا الاستيراد؟",

@@ -186,6 +186,16 @@ model Organization {
   pdfShowPaymentHistory Boolean @default(true)   // invoice + receipt payment tables
   pdfShowNotes          Boolean @default(true)   // notes sections
 
+  /// Company details printed on PDFs when filled in (Settings → Organization).
+  /// pdfStampPath: file in the private "company-stamps" bucket (lib/company-stamp.ts).
+  nameAr                String?
+  crNumber              String?
+  pdfInvoiceTerms       String?
+  pdfInvoiceTermsAr     String?
+  pdfReservationTerms   String?
+  pdfReservationTermsAr String?
+  pdfStampPath          String?
+
   /// Org-wide default check-in policy; reservations may override per-booking.
   checkInPolicy      CheckInPolicy @default(ALLOW_BACK_TO_BACK)
   /// When false, units with only upcoming (CONFIRMED/PENDING) reservations show
@@ -357,6 +367,13 @@ model User {
   // when set it governs access, otherwise the legacy `role` enum is the fallback.
   roleId         String?
   assignedRole   Role?        @relation("UserAssignedRole", fields: [roleId], references: [id])
+
+  jobTitle       String?
+  /// Personal exceptions to the role: { entityKey: level }, only the entries that
+  /// differ from the role (lib/rbac.ts → resolvePermissions). Ignored for the owner.
+  permissionOverrides Json?
+  /// Set = the employee can no longer sign in; their records keep their name (lib/team.ts).
+  deactivatedAt  DateTime?
 
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id])
@@ -1483,6 +1500,12 @@ model Invitation {
   usedAt         DateTime?
   cancelledAt    DateTime?
 
+  /// Exact role to give on acceptance (null = the system role in `role`), and the
+  /// buildings the person may see (empty = all).
+  roleId         String?
+  assignedRole   Role?     @relation("InvitationRole", fields: [roleId], references: [id])
+  propertyIds    String[]  @default([])
+
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -1542,6 +1565,7 @@ model Role {
   createdById    String?
 
   users          User[]       @relation("UserAssignedRole")
+  invitations    Invitation[] @relation("InvitationRole")
 
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { assertView } from "@/lib/access";
+import { assertView, ownExpensesOnly } from "@/lib/access";
 import { getEffectivePropertyIds } from "@/lib/property-scope";
 import { getSelectedPropertyId } from "@/lib/selected-property";
 import { getTranslations } from "next-intl/server";
@@ -44,7 +44,7 @@ export default async function ExpensesPage() {
   // buildings (propIds === null means unrestricted → all org buildings).
   const where = {
     organizationId: orgId,
-    ...(dbUser.role === "STAFF" ? { submittedById: user.id } : {}),
+    ...((await ownExpensesOnly()) ? { submittedById: user.id } : {}),
     ...(propIds ? { propertyId: { in: propIds } } : {}),
   };
 

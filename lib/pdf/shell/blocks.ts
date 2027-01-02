@@ -1,6 +1,6 @@
 import { escHtml, formatAmount, ltr, txt } from "../html";
 import { amountToWordsAr, amountToWordsEn } from "../amount-words";
-import type { PdfBranding } from "../branding";
+import type { PdfBranding, PdfTerms } from "../branding";
 import type { Bi, PdfI18n } from "@/lib/pdf-i18n";
 
 /**
@@ -24,6 +24,11 @@ function biHtml(l: Bi, i18n: PdfI18n): string {
   return `<span class="a">${txt(l.a)}</span>${l.b ? second(l.b, i18n) : ""}`;
 }
 
+/** The company's name in a language, or the one name it has. */
+export function orgName(brand: PdfBranding, locale: PdfI18n["locale"]): string {
+  return (locale === "ar" && brand.orgNameAr) || brand.orgName;
+}
+
 export interface LetterheadOptions {
   brand: PdfBranding;
   i18n: PdfI18n;
@@ -34,8 +39,11 @@ export interface LetterheadOptions {
 }
 
 export function renderLetterhead({ brand, i18n, title, status, showVatNumber }: LetterheadOptions): string {
+  const name = orgName(brand, i18n.locale);
+  const otherName = orgName(brand, i18n.otherLocale);
   const contact = [
     brand.orgPhone ? ltr(brand.orgPhone) : "",
+    brand.crNumber ? `${escHtml(i18n.t("pdfs.common.crNumber"))} ${ltr(brand.crNumber)}` : "",
     showVatNumber && brand.vatNumber ? `${escHtml(i18n.t("vatLabels.number"))} ${ltr(brand.vatNumber)}` : "",
   ].filter(Boolean).join(" · ");
   return `
@@ -43,7 +51,8 @@ export function renderLetterhead({ brand, i18n, title, status, showVatNumber }: 
     <div class="org">
       ${brand.showLogo && brand.logo ? `<img src="${escHtml(brand.logo)}" alt=""/>` : ""}
       <div>
-        <div class="org-name">${txt(brand.orgName)}</div>
+        <div class="org-name">${txt(name)}</div>
+        ${otherName !== name ? `<div class="org-name-b">${txt(otherName)}</div>` : ""}
         ${brand.orgAddress.map((l) => `<div class="org-line">${txt(l)}</div>`).join("")}
         ${contact ? `<div class="org-line">${contact}</div>` : ""}
       </div>
@@ -124,13 +133,21 @@ export function renderSteps(steps: Step[]): string {
     <div class="step ${s.state}"><div class="a">${escHtml(s.label)}</div>${s.sub.filter(Boolean).map((l) => `<div class="sub">${txt(l)}</div>`).join("")}</div>`).join("")}</div>`;
 }
 
+/** The company's own terms, side by side when written in both languages. */
+export function renderTerms(i18n: PdfI18n, terms: PdfTerms): string {
+  const texts = [i18n.locale, i18n.otherLocale].filter((l) => terms[l])
+    .map((l) => `<div lang="${l}" dir="${l === "ar" ? "rtl" : "ltr"}">${escHtml(terms[l])}</div>`);
+  if (!texts.length) return "";
+  return renderSection(i18n, i18n.bi("pdfs.common.terms"), `<div class="terms${texts.length > 1 ? " two" : ""}">${texts.join("")}</div>`);
+}
+
 export interface ClosingOptions {
   brand: PdfBranding;
   i18n: PdfI18n;
   /** Used when the company has not written its own footer text. */
   message?: Bi;
   /** Signature lines; hidden when the company turned them off. */
-  signatures?: { label: Bi; name?: string }[];
+  signatures?: { label: Bi; name?: string; stamp?: string | null }[];
 }
 
 /** Signatures and the company's closing line, at the foot of the last page. */
@@ -138,7 +155,7 @@ export function renderClosing({ brand, i18n, message, signatures }: ClosingOptio
   const own = { en: brand.footerText?.trim() ?? "", ar: brand.footerTextAr?.trim() ?? "" };
   const text = own.en || own.ar ? { a: own[i18n.locale] || own[i18n.otherLocale], b: own[i18n.locale] ? own[i18n.otherLocale] : "" } : message;
   const signs = brand.showSignature && signatures?.length
-    ? `<div class="signs">${signatures.map((s) => `<div class="sign">${s.name !== undefined ? `<div class="who-name">${escHtml(s.name)}</div>` : ""}<div class="line lbl">${biHtml(s.label, i18n)}</div></div>`).join("")}</div>`
+    ? `<div class="signs${signatures.some((s) => s.stamp) ? " stamped" : ""}">${signatures.map((s) => `<div class="sign">${s.stamp ? `<img src="${escHtml(s.stamp)}" alt=""/>` : ""}${s.name !== undefined ? `<div class="who-name">${escHtml(s.name)}</div>` : ""}<div class="line lbl">${biHtml(s.label, i18n)}</div></div>`).join("")}</div>`
     : "";
   const thanks = text?.a ? `<div class="thanks"><span class="a">${txt(text.a)}</span>${text.b ? second(text.b, i18n) : ""}</div>` : "";
   return signs || thanks ? `<footer class="closing">${signs}${thanks}</footer>` : "";

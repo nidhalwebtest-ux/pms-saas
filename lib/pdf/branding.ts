@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/prisma";
+import { loadStamp } from "@/lib/company-stamp";
 
 /**
  * Org-level PDF customization shared by every document template. One small query
  * per render returns branding (logo, brand colour, footer), the company details
  * for the letterhead, and section toggles. Status colours stay semantic.
  */
+
+export interface PdfTerms { en: string; ar: string }
 
 export interface PdfBranding {
   /** As chosen in settings; used for fills and rules. */
@@ -14,6 +17,8 @@ export interface PdfBranding {
   /** Brand colour when it is readable on white, otherwise near-black. */
   brandText: string;
   orgName: string;
+  orgNameAr: string | null;
+  crNumber: string | null;
   /** Street, then area and city. */
   orgAddress: string[];
   orgPhone: string | null;
@@ -21,6 +26,10 @@ export interface PdfBranding {
   logo: string | null;
   footerText: string | null;
   footerTextAr: string | null;
+  invoiceTerms: PdfTerms;
+  reservationTerms: PdfTerms;
+  /** Stamp or signature image as a data URI. Only loaded on request. */
+  stamp: string | null;
   paperSize: "A4" | "Letter";
   showLogo: boolean;
   showSignature: boolean;
@@ -53,19 +62,26 @@ export function brandColors(input: string | null | undefined): Pick<PdfBranding,
   };
 }
 
-export async function getPdfBranding(orgId: string): Promise<PdfBranding> {
+/** `stamp: true` also loads the stamp image; ask for it only on final documents that carry one. */
+export async function getPdfBranding(orgId: string, opts: { stamp?: boolean } = {}): Promise<PdfBranding> {
   const o = await prisma.organization.findUnique({
     where: { id: orgId },
     select: {
-      name: true, address: true, city: true, area: true, phone: true, vatNumber: true, logo: true,
+      name: true, nameAr: true, crNumber: true, address: true, city: true, area: true, phone: true, vatNumber: true, logo: true,
       pdfBrandColor: true, pdfFooterText: true, pdfFooterTextAr: true,
       pdfPaperSize: true, pdfShowLogo: true, pdfShowSignature: true,
       pdfShowPaymentHistory: true, pdfShowNotes: true,
+      pdfInvoiceTerms: true, pdfInvoiceTermsAr: true, pdfReservationTerms: true, pdfReservationTermsAr: true, pdfStampPath: true,
     },
   });
   return {
     ...brandColors(o?.pdfBrandColor),
     orgName: o?.name ?? "",
+    orgNameAr: o?.nameAr?.trim() || null,
+    crNumber: o?.crNumber?.trim() || null,
+    invoiceTerms: { en: o?.pdfInvoiceTerms?.trim() ?? "", ar: o?.pdfInvoiceTermsAr?.trim() ?? "" },
+    reservationTerms: { en: o?.pdfReservationTerms?.trim() ?? "", ar: o?.pdfReservationTermsAr?.trim() ?? "" },
+    stamp: opts.stamp && o?.pdfShowSignature ? await loadStamp(o.pdfStampPath) : null,
     orgAddress: [o?.address, [o?.area, o?.city].filter(Boolean).join(", ")].filter((x): x is string => !!x?.trim()),
     orgPhone: o?.phone ?? null,
     vatNumber: o?.vatNumber ?? null,

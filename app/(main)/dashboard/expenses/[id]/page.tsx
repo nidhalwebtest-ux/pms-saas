@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { ar as arLocale, enGB as enLocale } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { getSessionAccessibleProperties } from "@/lib/property-scope";
-import { getSessionAccess, assertView } from "@/lib/access";
+import { getSessionAccess, assertView, ownExpensesOnly } from "@/lib/access";
 import Link from "next/link";
 import {
   ArrowLeftIcon,
@@ -65,7 +65,7 @@ export default async function ExpenseDetailsPage({
   }
 
   // STAFF can only see own
-  if (dbUser.role === "STAFF" && expense.submittedById !== user.id) {
+  if (expense.submittedById !== user.id && (await ownExpensesOnly())) {
     return notFound();
   }
 

@@ -12,6 +12,7 @@ import {
   ExclamationCircleIcon,
 } from "@heroicons/react/24/outline";
 import { updateOrganization } from "./actions";
+import { STAMP_MAX_BYTES } from "@/lib/company-stamp-type";
 import { Alert, Button } from "@/components/ui";
 
 const TIMEZONES = [
@@ -54,7 +55,19 @@ type FormState = {
   pdfShowSignature: boolean;
   pdfShowPaymentHistory: boolean;
   pdfShowNotes: boolean;
+  nameAr: string;
+  crNumber: string;
+  pdfInvoiceTerms: string;
+  pdfInvoiceTermsAr: string;
+  pdfReservationTerms: string;
+  pdfReservationTermsAr: string;
+  hasStamp: boolean;
+  stampPreview: string | null;
 };
+
+const DETAIL_KEYS = [
+  "nameAr", "crNumber", "pdfInvoiceTerms", "pdfInvoiceTermsAr", "pdfReservationTerms", "pdfReservationTermsAr",
+] as const;
 
 export default function OrgSettingsForm({ org }: { org: FormState }) {
   const t       = useTranslations("settings.organization");
@@ -67,6 +80,11 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [stampFile, setStampFile] = useState<{ file: File; url: string } | null>(null);
+  const [removeStamp, setRemoveStamp] = useState(false);
+  const stampRef = useRef<HTMLInputElement>(null);
+  const hasStamp = !!stampFile || (org.hasStamp && !removeStamp);
+  const stampUrl = stampFile?.url ?? (removeStamp ? null : org.stampPreview);
 
   const dirty =
     form.name     !== org.name     ||
@@ -84,6 +102,9 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
     form.pdfShowSignature      !== org.pdfShowSignature      ||
     form.pdfShowPaymentHistory !== org.pdfShowPaymentHistory ||
     form.pdfShowNotes          !== org.pdfShowNotes          ||
+    DETAIL_KEYS.some((k) => form[k] !== org[k]) ||
+    stampFile     !== null         ||
+    removeStamp                    ||
     logoFile      !== null         ||
     removeLogo;
 
@@ -120,6 +141,9 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
       if (form.pdfShowSignature)      fd.append("pdfShowSignature", "1");
       if (form.pdfShowPaymentHistory) fd.append("pdfShowPaymentHistory", "1");
       if (form.pdfShowNotes)          fd.append("pdfShowNotes", "1");
+      for (const k of DETAIL_KEYS) fd.append(k, form[k].trim());
+      if (stampFile) fd.append("stamp", stampFile.file);
+      if (removeStamp) fd.append("removeStamp", "1");
       if (logoFile) fd.append("logo", logoFile);
       if (removeLogo) fd.append("removeLogo", "1");
 
@@ -135,7 +159,14 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
         toast.success(t("savedToast"));
         setLogoFile(null);
         setRemoveLogo(false);
+        setStampFile(null);
+        setRemoveStamp(false);
         router.refresh();
+        return;
+      }
+
+      if (result.field === "stamp") {
+        setBannerError(t("details.stampFailed"));
         return;
       }
 
@@ -182,6 +213,18 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
             {fieldError.message}
           </p>
         )}
+      </div>
+
+      {/* Arabic name + CR number */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="org-name-ar" className="block text-sm font-medium text-gray-700 mb-1.5">{t("details.nameAr")}</label>
+          <input id="org-name-ar" type="text" dir="rtl" maxLength={100} value={form.nameAr} onChange={(e) => set("nameAr", e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+        </div>
+        <div>
+          <label htmlFor="org-cr" className="block text-sm font-medium text-gray-700 mb-1.5">{t("details.crNumber")}</label>
+          <input id="org-cr" type="text" dir="ltr" maxLength={30} value={form.crNumber} onChange={(e) => set("crNumber", e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30" />
+        </div>
       </div>
 
       {/* Phone */}
@@ -412,6 +455,84 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
         </div>
       </div>
 
+      {/* ── Terms + stamp ──────────────────────────────────────────────── */}
+      <div className="pt-4 border-t border-gray-100 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">{t("details.heading")}</h3>
+          <p className="text-xs text-gray-500 mt-0.5">{t("details.subtitle")}</p>
+        </div>
+
+        {([
+          ["pdfInvoiceTerms", "pdfInvoiceTermsAr", "invoiceTerms"],
+          ["pdfReservationTerms", "pdfReservationTermsAr", "reservationTerms"],
+        ] as const).map(([en, ar, label]) => (
+          <div key={en} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {([[en, "ltr", label], [ar, "rtl", `${label}Ar`]] as const).map(([key, dir, text]) => (
+              <div key={key}>
+                <label htmlFor={key} className="block text-sm font-medium text-gray-700 mb-1.5">{t(`details.${text}`)}</label>
+                <textarea
+                  id={key}
+                  dir={dir}
+                  rows={5}
+                  maxLength={2000}
+                  value={form[key]}
+                  onChange={(e) => set(key, e.target.value)}
+                  placeholder={t(`details.${text}Placeholder`)}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                />
+              </div>
+            ))}
+          </div>
+        ))}
+
+        <div>
+          <span className="block text-sm font-medium text-gray-700 mb-1.5">{t("details.stamp")}</span>
+          <div className="flex items-center gap-4 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3">
+            {stampUrl ? (
+              <Image src={stampUrl} alt={t("details.stamp")} width={80} height={80} unoptimized className="h-20 w-20 rounded-lg bg-white object-contain ring-1 ring-gray-200" />
+            ) : (
+              <div className="flex h-20 w-20 flex-shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-gray-200">
+                <PhotoIcon className="h-7 w-7 text-gray-300" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <button type="button" onClick={() => stampRef.current?.click()} className="text-sm font-medium text-blue-700 hover:underline">
+                {hasStamp ? t("details.stampChange") : t("details.stampUpload")}
+              </button>
+              <p className="text-xs text-gray-500 mt-0.5">{t("details.stampHint")}</p>
+            </div>
+            {hasStamp && (
+              <button
+                type="button"
+                onClick={() => { setStampFile(null); setRemoveStamp(org.hasStamp); }}
+                className="rounded-full bg-white p-1.5 text-gray-400 ring-1 ring-gray-200 hover:bg-red-50 hover:text-red-600 transition"
+                title={t("details.stampRemove")}
+                aria-label={t("details.stampRemove")}
+              >
+                <XMarkIcon className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <input
+            ref={stampRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              if (file.size > STAMP_MAX_BYTES) {
+                toast.error(t("details.stampTooLarge"));
+                return;
+              }
+              setStampFile({ file, url: URL.createObjectURL(file) });
+              setRemoveStamp(false);
+            }}
+          />
+        </div>
+      </div>
+
       {/* Save */}
       <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
         {dirty && (
@@ -421,6 +542,8 @@ export default function OrgSettingsForm({ org }: { org: FormState }) {
               setForm(org);
               setLogoFile(null);
               setRemoveLogo(false);
+              setStampFile(null);
+              setRemoveStamp(false);
               setFieldError(null);
               setBannerError(null);
             }}

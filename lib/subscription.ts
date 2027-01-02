@@ -101,7 +101,7 @@ export async function getUsage(organizationId: string): Promise<Record<LimitKind
   const [buildings, units, users, invites] = await Promise.all([
     prisma.property.count({ where: { organizationId, isArchived: false } }),
     prisma.unit.count({ where: { property: { organizationId, isArchived: false } } }),
-    prisma.user.count({ where: { organizationId } }),
+    prisma.user.count({ where: { organizationId, deactivatedAt: null } }),
     // pending = not used, not cancelled, not expired
     prisma.invitation.count({ where: { organizationId, usedAt: null, cancelledAt: null, expiresAt: { gt: new Date() } } }),
   ]);

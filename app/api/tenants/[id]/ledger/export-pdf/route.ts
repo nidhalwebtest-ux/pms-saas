@@ -1,35 +1,23 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
-import { getTranslations } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 import { getSelectedPropertyId } from "@/lib/selected-property";
 import { getEffectivePropertyIds } from "@/lib/property-scope";
 import { verifyShareFromRequest } from "@/lib/share-token";
-import { getPdfLocaleContext } from "@/lib/pdf-i18n";
-import { htmlToPdf } from "@/lib/pdf/render";
+import { getPdfI18n } from "@/lib/pdf-i18n";
 import { getPdfBranding } from "@/lib/pdf/branding";
-import { escHtml } from "@/lib/pdf/html";
+import { amountHtml, escHtml, ltr } from "@/lib/pdf/html";
 import {
-  renderPdfDocument,
-  renderPdfHeader,
-  renderSectionLabel,
-  renderGrid,
-  renderFieldStacked,
-  renderLabeledBox,
-  renderTable,
-  renderPdfFooter,
-  buildPageNumberFooterTemplate,
-  type PdfTableRow,
+  pdfResponse, renderClosing, renderColumns, renderFacts, renderLetterhead, renderParty, renderPdfDocument,
+  renderRows, renderSection, renderTable,
 } from "@/lib/pdf/shell";
 
 // Headless Chromium needs the Node runtime (not edge); allow time for cold-start launch.
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-function roundOMR(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
+const toBaisa = (v: unknown) => Math.round(Number(v) * 1000);
 
 export async function GET(
   req: NextRequest,
@@ -55,17 +43,11 @@ export async function GET(
     where:  { id: tenantId },
     select: {
       organizationId: true, firstName: true, lastName: true, fullNameArabic: true,
-      phone: true, email: true, idType: true, idNumber: true,
+      tenantType: true, corporateName: true, phone: true, email: true,
     },
   });
   if (!tenant || tenant.organizationId !== organizationId)
     return new Response("Tenant not found", { status: 404 });
-
-  const org = await prisma.organization.findUnique({
-    where:  { id: organizationId },
-    select: { name: true, phone: true, city: true },
-  });
-  const brand = await getPdfBranding(organizationId);
 
   // Scope to the selected building (matches the on-screen ledger). Public share
   // links carry the building captured at share time; sessions use the cookie.
@@ -98,7 +80,7 @@ export async function GET(
       },
       select: {
         id: true, invoiceNumber: true, periodStart: true, periodEnd: true,
-        totalAmount: true, issueDate: true, monthNumber: true, status: true,
+        totalAmount: true, issueDate: true, monthNumber: true,
         reservation: { select: { reservationNumber: true } },
       },
       orderBy: { issueDate: "asc" },
@@ -138,229 +120,110 @@ export async function GET(
     }),
   ]);
 
-  // ── i18n ──────────────────────────────────────────────────────────────────
-  const { locale, otherLocale, dir, fmtShort } = await getPdfLocaleContext();
-  const t        = await getTranslations({ locale, namespace: "pdfs.ledger" });
-  const tOther   = await getTranslations({ locale: otherLocale, namespace: "pdfs.ledger" });
-  const tCommon  = await getTranslations({ locale, namespace: "pdfs.common" });
-  const tMethods = await getTranslations({ locale, namespace: "payments.methods" });
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const { t, bi, code, dateShort } = i18n;
+  const omr = (n: number) => `${amountHtml(n)} ${escHtml(t("pdfs.common.omr"))}`;
 
-  const fmtMethod = (m: string) => (tMethods.has(m) ? tMethods(m) : m);
+  // ── Entries, in baisa. Charges raise the balance, payments and returns lower it. ──
+  type Entry = { date: Date; type: "Invoice" | "Payment" | "Return" | "Refund"; number: string; details: (string | null)[]; debit: number; credit: number };
+  const payNumber = (p: { id: string; paymentNumber: string | null }) => p.paymentNumber ?? p.id.slice(0, 8).toUpperCase();
 
-  // Build transactions
-  type TxRow = {
-    date: Date; type: "Invoice" | "Payment" | "Return" | "Refund";
-    description: string; reference: string;
-    debit: number; credit: number; balance: number;
-  };
+  const entries: Entry[] = [
+    ...invoices.map((inv) => ({
+      date: inv.issueDate, type: "Invoice" as const, number: inv.invoiceNumber,
+      details: [
+        inv.monthNumber ? t("pdfs.ledger.month", { n: inv.monthNumber }) : null,
+        `${dateShort(inv.periodStart)} – ${dateShort(inv.periodEnd)}`,
+        inv.reservation?.reservationNumber ?? null,
+      ],
+      debit: toBaisa(inv.totalAmount), credit: 0,
+    })),
+    ...payments.map((p) => ({
+      date: p.date, type: "Payment" as const, number: payNumber(p),
+      details: [code("payments.methods", p.method), p.reference], debit: 0, credit: toBaisa(p.amount),
+    })),
+    ...returns.map((r) => ({
+      date: r.createdAt, type: "Return" as const, number: r.returnNumber, details: [], debit: 0, credit: toBaisa(r.returnAmount),
+    })),
+    ...refunds.map((p) => ({
+      date: p.date, type: "Refund" as const, number: payNumber(p),
+      details: [code("payments.methods", p.method), p.reference], debit: toBaisa(p.amount), credit: 0,
+    })),
+  ].sort((a, b) => a.date.getTime() - b.date.getTime());
 
-  const rows: Omit<TxRow, "balance">[] = [];
+  const sum = (pick: (e: Entry) => number) => entries.reduce((total, e) => total + pick(e), 0);
+  const ofType = (type: Entry["type"]) => sum((e) => (e.type === type ? e.debit + e.credit : 0)) / 1000;
+  const totalDebit = sum((e) => e.debit);
+  const totalCredit = sum((e) => e.credit);
+  const balance = (totalDebit - totalCredit) / 1000;
 
-  for (const inv of invoices) {
-    const period = inv.periodStart && inv.periodEnd
-      ? ` (${fmtShort(inv.periodStart)} – ${fmtShort(inv.periodEnd)})`
-      : "";
-    const month  = inv.monthNumber ? ` — ${t("month", { n: inv.monthNumber })}` : "";
-    rows.push({
-      date:        inv.issueDate,
-      type:        "Invoice",
-      description: `${inv.invoiceNumber}${month}${period}`,
-      reference:   inv.reservation?.reservationNumber ?? inv.invoiceNumber,
-      debit:       roundOMR(Number(inv.totalAmount)),
-      credit:      0,
-    });
-  }
-
-  for (const pay of payments) {
-    const num = pay.paymentNumber ?? pay.id.slice(0, 8).toUpperCase();
-    rows.push({
-      date:        pay.date,
-      type:        "Payment",
-      description: `${num}${pay.reference ? ` — ${pay.reference}` : ""}`,
-      reference:   fmtMethod(pay.method),
-      debit:       0,
-      credit:      roundOMR(Number(pay.amount)),
-    });
-  }
-
-  for (const ret of returns) {
-    rows.push({
-      date:        ret.createdAt,
-      type:        "Return",
-      description: ret.returnNumber,
-      reference:   ret.returnNumber,
-      debit:       0,
-      credit:      roundOMR(Number(ret.returnAmount)),
-    });
-  }
-
-  for (const ref of refunds) {
-    const num = ref.paymentNumber ?? ref.id.slice(0, 8).toUpperCase();
-    rows.push({
-      date:        ref.date,
-      type:        "Refund",
-      description: `${num}${ref.reference ? ` — ${ref.reference}` : ""}`,
-      reference:   fmtMethod(ref.method),
-      debit:       roundOMR(Number(ref.amount)),
-      credit:      0,
-    });
-  }
-
-  rows.sort((a, b) => a.date.getTime() - b.date.getTime());
-
-  // Running balance (AR view): debit increases, credit decreases.
-  let balance = 0;
-  const finalRows: TxRow[] = rows.map((row) => {
-    balance = roundOMR(balance + row.debit - row.credit);
-    return { ...row, balance };
-  });
-
-  // Summaries
-  const totalCharged  = roundOMR(invoices.reduce((s, i) => s + Number(i.totalAmount), 0));
-  const totalPaid     = roundOMR(payments.reduce((s, p) => s + Number(p.amount), 0));
-  const totalCredited = roundOMR(returns.reduce((s, r) => s + Number(r.returnAmount), 0));
-  const totalRefunded = roundOMR(refunds.reduce((s, r) => s + Number(r.amount), 0));
-  const totalReturned = totalCredited;
-  const currentBalance = roundOMR(totalCharged - totalCredited - totalPaid + totalRefunded);
-
-  const tenantName     = `${tenant.firstName} ${tenant.lastName}`;
-  const tenantNameAr   = tenant.fullNameArabic ?? "";
-  const printDate      = fmtShort(new Date());
-  const periodLabel    = dateFrom || dateTo
-    ? t("periodRange", {
-        from: dateFrom ? fmtShort(new Date(dateFrom)) : t("periodAll"),
-        to:   dateTo   ? fmtShort(new Date(dateTo))   : t("periodToday"),
+  const period = dateFrom || dateTo
+    ? t("pdfs.ledger.periodRange", {
+        from: dateFrom ? i18n.dayOnly(dateFrom) : t("pdfs.ledger.periodAll"),
+        to:   dateTo   ? i18n.dayOnly(dateTo)   : t("pdfs.ledger.periodToday"),
       })
-    : t("periodAllTime");
+    : t("pdfs.ledger.periodAllTime");
 
-  const orgName = org?.name ?? t("defaultOrgName");
-  const orgCity = org?.city ?? t("defaultCity");
+  const tenantName = `${tenant.firstName} ${tenant.lastName}`.trim();
+  const printed = t("pdfs.common.printed", { date: dateShort(new Date()) });
 
-  const balanceState = currentBalance > 0
-    ? t("summary.outstanding")
-    : currentBalance < 0
-      ? t("summary.credit")
-      : t("summary.settled");
-
-  // ── Header ───────────────────────────────────────────────────────────────
-  const header = renderPdfHeader({
-    brand,
-    orgName,
-    orgAddressLines: [
-      `${orgCity}, ${tCommon("country")}${org?.phone ? ` · ${org.phone}` : ""}`,
-      t("printedOn", { date: printDate }),
-    ],
-    docTitle: t("title"),
-    metaRows: [],
-  });
-
-  const metaGrid = renderGrid(3, [
-    renderFieldStacked({ dir, label: t("labels.tenant"), labelSecondary: tOther("labels.tenant"), value: tenantName, valueSub: tenantNameAr || undefined }),
-    renderFieldStacked({ dir, label: t("labels.contact"), labelSecondary: tOther("labels.contact"), value: tenant.phone, ltrNumbers: true, valueSub: tenant.email ?? undefined }),
-    renderFieldStacked({ dir, label: t("labels.period"), labelSecondary: tOther("labels.period"), value: periodLabel, valueSub: t("transactions", { count: finalRows.length }) }),
-  ]);
-
-  const summaryGrid = renderGrid(4, [
-    renderLabeledBox({ variant: "highlight", fields: [{ label: t("summary.totalCharged"), value: `${totalCharged.toFixed(3)} ${tCommon("omr")}`, ltrNumbers: true }] }) +
-      `<div style="font-size:7.5pt;color:#9ca3af;margin-top:2px">${escHtml(t("summary.invoicesCount", { count: invoices.length }))}</div>`,
-    renderLabeledBox({ variant: "highlight", fields: [{ label: t("summary.totalPaid"), value: `${totalPaid.toFixed(3)} ${tCommon("omr")}`, ltrNumbers: true }] }) +
-      `<div style="font-size:7.5pt;color:#9ca3af;margin-top:2px">${escHtml(t("summary.paymentsCount", { count: payments.length }))}</div>`,
-    renderLabeledBox({ variant: "highlight", fields: [{ label: t("summary.totalReturned"), value: `${totalReturned.toFixed(3)} ${tCommon("omr")}`, ltrNumbers: true }] }) +
-      `<div style="font-size:7.5pt;color:#9ca3af;margin-top:2px">${escHtml(t("summary.refundsCount", { count: refunds.length }))}</div>`,
-    `<div class="labeled-box highlight" style="border-color:${currentBalance > 0 ? "#fca5a5" : "#86efac"};background:${currentBalance > 0 ? "#fef2f2" : "#f0fdf4"}">
-      <div class="box-title">${escHtml(t("summary.balanceDue"))}</div>
-      <div style="font-size:15pt;font-weight:800;color:${currentBalance > 0 ? "#dc2626" : "#16a34a"}" class="ltr-numbers">${currentBalance.toFixed(3)}</div>
-      <div style="font-size:7.5pt;color:#9ca3af;margin-top:2px">${escHtml(tCommon("omr"))} · ${escHtml(balanceState)}</div>
-    </div>`,
-  ]);
-
-  const ledgerRows: PdfTableRow[] = finalRows.map((row) => ({
-    cells: [
-      `<span style="white-space:nowrap" class="ltr-numbers">${escHtml(fmtShort(row.date))}</span>`,
-      `<span class="badge badge-${row.type.toLowerCase()}">${escHtml(t(`types.${row.type}`))}</span>`,
-      escHtml(row.description),
-      `<span style="color:#6b7280;font-size:8pt">${escHtml(row.reference)}</span>`,
-      row.debit > 0 ? `<span class="debit ltr-numbers">${row.debit.toFixed(3)}</span>` : `<span style="color:#d1d5db">${escHtml(tCommon("dash"))}</span>`,
-      row.credit > 0 ? `<span class="credit ltr-numbers">${row.credit.toFixed(3)}</span>` : `<span style="color:#d1d5db">${escHtml(tCommon("dash"))}</span>`,
-      `<span class="ltr-numbers ${row.balance > 0 ? "bal-pos" : "bal-zero"}">${row.balance.toFixed(3)}</span>`,
-    ],
-  }));
-
-  const ledgerTable = finalRows.length === 0
-    ? `<table class="pdf-table"><tbody><tr><td colspan="7" style="text-align:center;padding:20px;color:#9ca3af">${escHtml(t("noTransactions"))}</td></tr></tbody></table>`
-    : renderTable({
-        columns: [
-          { header: t("table.date"), width: "90px", align: "start" },
-          { header: t("table.type"), width: "70px", align: "start" },
-          { header: t("table.description"), align: "start" },
-          { header: t("table.reference"), width: "90px", align: "start" },
-          { header: t("table.charges"), width: "85px" },
-          { header: t("table.payments"), width: "85px" },
-          { header: t("table.balance"), width: "90px" },
-        ],
-        rows: ledgerRows,
-        zebra: true,
-        footerRow: {
-          cells: [
-            { content: escHtml(t("totalsLine", { count: finalRows.length })), colSpan: 4 },
-            `<span class="ltr-numbers">${totalCharged.toFixed(3)}</span>`,
-            `<span class="ltr-numbers">${totalPaid.toFixed(3)}</span>`,
-            `<span class="ltr-numbers">${escHtml(t("balanceCell", { amount: currentBalance.toFixed(3) }))}</span>`,
-          ],
-        },
-      });
-
-  const footer = renderPdfFooter({
-    primaryLine: t("footerLocation", { org: orgName, city: orgCity }),
-    metaLine: escHtml(t("generated", { date: printDate })),
-  });
-
-  const body = `
-  ${header}
-  <div class="body" style="padding:20px 0 0">
-    <div style="margin-bottom:14px">${metaGrid}</div>
-    <div style="margin-bottom:14px">${summaryGrid}</div>
-    ${ledgerTable}
-  </div>
-  ${footer}`;
-
+  let running = 0;
   const html = renderPdfDocument({
-    lang: locale,
-    dir,
+    i18n,
     brand,
-    orientation: "landscape",
-    pageMargin: "12mm 14mm",
-    baseFontSize: "9pt",
-    title: `${t("title")} — ${tenantName}`,
-    body,
-    extraStyles: `
-      .grid-3 { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; }
-      table.pdf-table thead th { background: var(--brand); color: #fff; }
-      table.pdf-table tfoot td { background: var(--brand-dark); color: #fff; border-top: 2px solid var(--brand-dark); font-size: 9pt; font-weight: 700; }
-      .debit { color: #dc2626; font-weight: 600; }
-      .credit { color: #16a34a; font-weight: 600; }
-      .bal-pos { color: #dc2626; font-weight: 700; }
-      .bal-zero { color: #16a34a; font-weight: 700; }
-      .badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 9999px; font-size: 7pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; white-space: nowrap; }
-      .badge-invoice { background: #dbeafe; color: #1d4ed8; }
-      .badge-payment { background: #dcfce7; color: #15803d; }
-      .badge-return { background: #fef3c7; color: #92400e; }
-      .badge-refund { background: #ffe4e6; color: #9f1239; }
-    `,
+    title: tenantName,
+    footerNote: printed,
+    body: [
+      renderLetterhead({ brand, i18n, title: bi("pdfs.ledger.title") }),
+      renderColumns(
+        renderSection(i18n, bi("pdfs.ledger.labels.tenant"), renderParty(tenant)),
+        `<section class="sec">${renderRows(i18n, [
+          { label: bi("pdfs.ledger.labels.period"), html: escHtml(period) },
+          { label: bi("pdfs.receipt.fields.phone"), html: tenant.phone && ltr(tenant.phone) },
+          { label: bi("pdfs.common.email"), html: tenant.email && ltr(tenant.email) },
+        ])}</section>`,
+      ),
+      renderFacts(i18n, [
+        { label: bi("pdfs.ledger.summary.totalCharged"), html: omr(ofType("Invoice")), sub: escHtml(t("pdfs.ledger.summary.invoicesCount", { count: invoices.length })), big: true },
+        { label: bi("pdfs.ledger.summary.totalPaid"), html: omr(ofType("Payment") - ofType("Refund")), sub: escHtml([
+          t("pdfs.ledger.summary.paymentsCount", { count: payments.length }),
+          refunds.length ? t("pdfs.ledger.summary.refundsCount", { count: refunds.length }) : "",
+        ].filter(Boolean).join(" · ")), big: true },
+        { label: bi("pdfs.ledger.summary.totalReturned"), html: omr(ofType("Return")), sub: escHtml(t("pdfs.ledger.summary.returnsCount", { count: returns.length })), big: true },
+        { label: bi(balance < 0 ? "pdfs.ledger.summary.creditBalance" : "pdfs.ledger.summary.balanceDue"), html: omr(Math.abs(balance)), sub: balance === 0 ? escHtml(t("pdfs.ledger.summary.settled")) : undefined, big: true },
+      ]),
+      `<section class="sec">${renderTable(i18n, {
+        dense: true,
+        columns: [
+          { header: bi("pdfs.ledger.table.date"), width: "13%" },
+          { header: bi("pdfs.ledger.table.type"), width: "11%" },
+          { header: bi("pdfs.ledger.table.description") },
+          { header: bi("pdfs.ledger.table.charges"), width: "15%", align: "end" },
+          { header: bi("pdfs.ledger.table.payments"), width: "15%", align: "end" },
+          { header: bi("pdfs.ledger.table.balance"), width: "15%", align: "end" },
+        ],
+        rows: entries.length === 0 ? [] : [
+          ...entries.map((e) => {
+            running += e.debit - e.credit;
+            const details = e.details.filter((d): d is string => !!d).map((d) => `<bdi>${escHtml(d)}</bdi>`).join(" · ");
+            return {
+              cells: [
+                escHtml(dateShort(e.date)),
+                escHtml(t(`pdfs.ledger.types.${e.type}`)),
+                `${ltr(e.number)}${details ? ` <span class="sub">${details}</span>` : ""}`,
+                e.debit ? amountHtml(e.debit / 1000) : "",
+                e.credit ? amountHtml(e.credit / 1000) : "",
+                amountHtml(running / 1000),
+              ],
+            };
+          }),
+          { kind: "total" as const, cells: [{ html: escHtml(t("pdfs.ledger.totals")), colSpan: 3 }, amountHtml(totalDebit / 1000), amountHtml(totalCredit / 1000), amountHtml(balance)] },
+        ],
+        empty: t("pdfs.ledger.noTransactions"),
+      })}</section>`,
+      renderClosing({ brand, i18n }),
+    ],
   });
 
-  const pdf = await htmlToPdf(html, {
-    preferCSSPageSize: true,
-    displayHeaderFooter: true,
-    headerTemplate: "<span></span>",
-    footerTemplate: buildPageNumberFooterTemplate(),
-  });
-
-  return new Response(Buffer.from(pdf), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="ledger-${tenantName.replace(/\s+/g, "-")}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(html, `ledger-${tenantName.replace(/\s+/g, "-")}`);
 }

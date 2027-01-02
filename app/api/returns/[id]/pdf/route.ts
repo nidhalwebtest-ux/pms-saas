@@ -1,28 +1,16 @@
 import { NextRequest } from "next/server";
-import { format } from "date-fns";
-import { ar as arLocale, enGB as enLocale } from "date-fns/locale";
-import { getTranslations, getLocale } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 import { taxRows, taxTotals } from "@/lib/vat";
 import { verifyShareFromRequest } from "@/lib/share-token";
 import { returnStatusKey } from "@/components/ui";
-import { htmlToPdf } from "@/lib/pdf/render";
-import { getPdfBranding, footerLine } from "@/lib/pdf/branding";
-import { escHtml } from "@/lib/pdf/html";
+import { getPdfI18n } from "@/lib/pdf-i18n";
+import { getPdfBranding } from "@/lib/pdf/branding";
+import { amountHtml, escHtml, ltr, txt } from "@/lib/pdf/html";
 import {
-  renderPdfDocument,
-  renderPdfHeader,
-  renderStatusBar,
-  renderTwoCol,
-  renderSectionLabel,
-  renderField,
-  renderLabeledBox,
-  renderTable,
-  renderTotalsBox,
-  renderPdfFooter,
+  pdfResponse, renderAmountInWords, renderClosing, renderColumns, renderFacts, renderLetterhead, renderNote,
+  renderParty, renderPdfDocument, renderRows, renderSection, renderSummary, renderTable, renderTotals,
   type StatusTone,
-  type PdfTableRow,
 } from "@/lib/pdf/shell";
 
 // Headless Chromium needs the Node runtime (not edge); allow time for cold-start launch.
@@ -52,7 +40,6 @@ export async function GET(
       reservation: { include: { reservationUnits: { include: { unit: true } } } },
       invoice: { select: { id: true, invoiceNumber: true } },
       lineItems: { orderBy: { createdAt: "asc" } },
-      createdBy: { select: { firstName: true, lastName: true } },
       refundProcessedBy: { select: { firstName: true, lastName: true } },
     },
   });
@@ -61,170 +48,88 @@ export async function GET(
     return new Response("Return not found", { status: 404 });
   }
 
-  // Return has no `organization` relation — fetch org branding separately.
-  const org = await prisma.organization.findUnique({
-    where: { id: ret.organizationId },
-    select: { name: true, address: true, city: true, area: true, phone: true },
-  });
-  const brand = await getPdfBranding(ret.organizationId);
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const { t, bi, biCur, code } = i18n;
+  const { tenant, reservation } = ret;
 
-  // ── i18n ──────────────────────────────────────────────────────────────────
-  const locale  = await getLocale();
-  const isAr    = locale === "ar";
-  const dfLoc   = isAr ? arLocale : enLocale;
-  const tP      = await getTranslations("returns.print");
-  const tDet    = await getTranslations("returns.detail");
-  const tVat    = await getTranslations("vatLabels");
-  const tStatus = await getTranslations("returns.statuses");
-  const tType   = await getTranslations("returns.types");
-
-  const fmtDate = (d: Date | string) => format(new Date(d), "d MMM yyyy", { locale: dfLoc });
-
-  const tenant = ret.tenant;
-  const reservation = ret.reservation;
-
-  const returnAmount = Number(ret.returnAmount);
-  const refundAmount = Number(ret.refundAmount);
-  const badgeKey = returnStatusKey(ret.status, ret.refundStatus); // active | refundPending | refunded | cancelled
-  const statusLabel = tStatus(badgeKey);
-  const typeLabel = tType(ret.returnType === "MONTHLY" ? "monthly" : "daily");
-  const qtyLabel = ret.returnType === "MONTHLY"
-    ? tDet("months", { n: ret.returnDays })
-    : tDet("nights", { n: ret.returnDays });
-
-  const dir = isAr ? "rtl" : "ltr";
-
-  const statusTone: Record<string, StatusTone> = {
-    refunded: "success", refundPending: "warning", active: "neutral", cancelled: "neutral",
-  };
-
-  const itemRows: PdfTableRow[] = ret.lineItems.map((li) => ({
-    cells: [
-      `<strong>${escHtml(li.description)}</strong>`,
-      `<span class="ltr-numbers">${Number(li.quantity).toFixed(0)}</span>`,
-      `<span class="ltr-numbers">${Number(li.unitPrice).toFixed(3)} OMR</span>`,
-      `<span class="ltr-numbers" style="font-weight:700">${Number(li.lineTotal).toFixed(3)} OMR</span>`,
-    ],
-  }));
-  const itemsTable = ret.lineItems.length > 0
-    ? renderTable({
-        columns: [
-          { header: tDet("description"), width: "55%", align: "start" },
-          { header: tDet("qty"), width: "10%" },
-          { header: tDet("unitPrice"), width: "17%" },
-          { header: tDet("lineTotal"), width: "18%" },
-        ],
-        rows: itemRows,
-      })
-    : `<table class="pdf-table"><tbody><tr><td colspan="4" style="text-align:center;color:#9ca3af;padding:18px">${escHtml(tDet("noLineItems"))}</td></tr></tbody></table>`;
-
-  const refundProcessedBy = ret.refundProcessedBy
-    ? `${ret.refundProcessedBy.firstName ?? ""} ${ret.refundProcessedBy.lastName ?? ""}`.trim()
-    : "";
-
-  const billToBox = `
-    ${renderSectionLabel(tP("billTo"))}
-    <div class="tenant-name">${escHtml(tenant.firstName)} ${escHtml(tenant.lastName)}</div>
-    ${tenant.fullNameArabic ? `<div style="font-size:13px;color:#6b7280;margin-bottom:4px">${escHtml(tenant.fullNameArabic)}</div>` : ""}
-    ${renderField({ label: "", value: tenant.phone, ltrNumbers: true })}
-    ${tenant.email ? renderField({ label: "", value: tenant.email }) : ""}
-  `;
-
-  const reservationBox = `
-    ${renderSectionLabel(tDet("reservation"))}
-    ${reservation?.reservationNumber ? renderField({ label: "", value: reservation.reservationNumber, ltrNumbers: true }) : ""}
-    ${reservation ? renderField({ label: tDet("period"), value: `${fmtDate(reservation.startDate)} – ${fmtDate(reservation.endDate)}`, ltrNumbers: true }) : ""}
-    ${reservation && reservation.reservationUnits.length > 0 ? renderField({ label: tDet("unitLabel"), value: reservation.reservationUnits.map((ru) => ru.unit.name).join(", ") }) : ""}
-  `;
-
-  const detailBox = renderLabeledBox({
-    variant: "boxed",
-    fields: [
-      { label: tDet("type"), value: typeLabel },
-      { label: tDet("period"), value: `${fmtDate(ret.returnFrom)} – ${fmtDate(ret.returnTo)}`, ltrNumbers: true },
-      { label: tDet("quantity"), value: qtyLabel, ltrNumbers: true },
-      { label: tDet("reason"), value: ret.reason },
-      ...(ret.notes ? [{ label: tDet("notes"), value: ret.notes }] : []),
-    ],
-  });
-
-  const totalsBox = renderTotalsBox({
-    rows: [
-      { label: tDet("returnTotal"), value: `${returnAmount.toFixed(3)} OMR`, tone: "grand", ltrNumbers: true },
-      ...taxRows({ ...taxTotals(ret), vatInclusive: true }).map((x) => ({ label: tVat(x.label), value: `${x.amount.toFixed(3)} OMR`, ltrNumbers: true })),
-      ret.refundRequired
-        ? { label: ret.refundStatus === "COMPLETED" ? tDet("refunded") : tDet("refundDue"), value: `${refundAmount.toFixed(3)} OMR`, tone: ret.refundStatus === "COMPLETED" ? "positive" as const : "warning" as const, ltrNumbers: true }
-        : { label: tDet("refund"), value: tDet("noRefund"), tone: "muted" as const },
-    ],
-  });
-
-  const refundInfoSection = ret.refundRequired
-    ? `
-    ${renderSectionLabel(tDet("refundInfo"))}
-    ${renderLabeledBox({
-      variant: "boxed",
-      fields: [
-        { label: tDet("refundStatus"), value: statusLabel },
-        { label: tDet("refundAmount"), value: `${refundAmount.toFixed(3)} OMR`, ltrNumbers: true },
-        ...(ret.refundMethod ? [{ label: tDet("refundMethod"), value: ret.refundMethod.toLowerCase().replace("_", " ") }] : []),
-        ...(ret.refundReference ? [{ label: tDet("refundReference"), value: ret.refundReference, ltrNumbers: true }] : []),
-        ...(ret.refundDate ? [{ label: tDet("refundDate"), value: fmtDate(ret.refundDate), ltrNumbers: true }] : []),
-        ...(refundProcessedBy ? [{ label: tDet("refundProcessedBy"), value: refundProcessedBy }] : []),
-      ],
-    })}`
-    : "";
-
-  const header = renderPdfHeader({
-    brand,
-    orgName: org?.name ?? "",
-    orgAddressLines: [
-      org?.address ?? "",
-      org?.city ? `${org.city}${org.area ? `, ${org.area}` : ""}` : "",
-      org?.phone ?? "",
-    ].filter(Boolean),
-    docTitle: tP("heading"),
-    metaRows: [
-      { label: tP("creditNoteNo"), value: ret.returnNumber, ltrNumbers: true },
-      { label: tP("issueDate"), value: fmtDate(ret.createdAt), ltrNumbers: true },
-      { label: tP("status"), value: statusLabel },
-      ...(ret.invoice ? [{ label: tP("appliedInvoice"), value: ret.invoice.invoiceNumber, ltrNumbers: true }] : []),
-    ],
-  });
-
-  const footer = renderPdfFooter({
-    primaryLine: footerLine(brand, isAr, tP("thankYou")),
-    metaLine: `${escHtml(tP("computerGenerated"))} · <span>${escHtml(org?.name ?? "")}</span>`,
-  });
-
-  const body = `
-  ${header}
-  ${renderStatusBar({ label: statusLabel, tone: statusTone[badgeKey] ?? "neutral" })}
-  <div class="body">
-    ${renderTwoCol(billToBox, reservationBox)}
-    <div style="margin-bottom:24px">${detailBox}</div>
-    ${renderSectionLabel(tDet("lineItems"))}
-    <div style="margin-bottom:24px">${itemsTable}</div>
-    ${totalsBox}
-    ${refundInfoSection}
-  </div>
-  ${footer}`;
+  const amount = Number(ret.returnAmount);
+  const refund = Number(ret.refundAmount);
+  const statusKey = returnStatusKey(ret.status, ret.refundStatus); // active | refundPending | refunded | cancelled
+  const tone: Record<string, StatusTone> = { refunded: "success", refundPending: "warning", active: "neutral", cancelled: "neutral" };
+  const taxes = taxRows({ ...taxTotals(ret), vatInclusive: true });
+  const refundDone = ret.refundStatus === "COMPLETED";
+  const quantity = t(ret.returnType === "MONTHLY" ? "pdfs.reservation.duration.months" : "pdfs.reservation.duration.nights", { count: ret.returnDays });
+  const processedBy = [ret.refundProcessedBy?.firstName, ret.refundProcessedBy?.lastName].filter(Boolean).join(" ");
 
   const html = renderPdfDocument({
-    lang: locale,
-    dir,
+    i18n,
     brand,
-    pageMargin: "0",
-    title: tP("title", { number: ret.returnNumber }),
-    body,
+    title: ret.returnNumber,
+    watermark: statusKey === "cancelled" ? bi("returns.statuses.cancelled") : undefined,
+    body: [
+      renderLetterhead({
+        brand, i18n, title: bi("pdfs.common.titles.creditNote"), showVatNumber: Number(ret.taxAmount) > 0,
+        status: { label: t(`returns.statuses.${statusKey}`), tone: tone[statusKey] ?? "neutral" },
+      }),
+      renderFacts(i18n, [
+        { label: bi("returns.print.creditNoteNo"), html: ltr(ret.returnNumber) },
+        { label: bi("returns.print.issueDate"), html: escHtml(i18n.dateShort(ret.createdAt)) },
+        ...(ret.invoice ? [{ label: bi("returns.print.appliedInvoice"), html: ltr(ret.invoice.invoiceNumber) }] : []),
+      ]),
+      renderColumns(
+        renderSection(i18n, bi("returns.print.billTo"), renderParty(tenant) + renderRows(i18n, [
+          { label: bi("pdfs.receipt.fields.phone"), html: tenant.phone && ltr(tenant.phone) },
+          { label: bi("pdfs.common.email"), html: tenant.email && ltr(tenant.email) },
+        ])),
+        renderSection(i18n, bi("returns.detail.returnDetails"), renderRows(i18n, [
+          { label: bi("returns.detail.reservation"), html: reservation.reservationNumber && ltr(reservation.reservationNumber) },
+          { label: bi("returns.detail.unitLabel"), html: txt(reservation.reservationUnits.map((ru) => ru.unit.name).join(", ")) },
+          { label: bi("returns.detail.period"), html: escHtml(`${i18n.dateShort(ret.returnFrom)} – ${i18n.dateShort(ret.returnTo)}`) },
+          { label: bi("returns.detail.quantity"), html: escHtml(quantity) },
+          { label: bi("returns.detail.reason"), html: txt(ret.reason) },
+        ])),
+      ),
+      renderSection(i18n, bi("returns.detail.lineItems"), renderTable(i18n, {
+        columns: [
+          { header: bi("returns.detail.description") },
+          { header: bi("returns.detail.qty"), width: "11%", align: "end" },
+          { header: biCur("returns.detail.unitPrice"), width: "20%", align: "end" },
+          { header: biCur("returns.detail.lineTotal"), width: "20%", align: "end" },
+        ],
+        rows: ret.lineItems.map((li) => ({
+          cells: [`<strong>${txt(li.description)}</strong>`, ltr(Number(li.quantity)), amountHtml(Number(li.unitPrice)), amountHtml(Number(li.lineTotal))],
+        })),
+        empty: t("returns.detail.noLineItems"),
+      })),
+      renderSummary(
+        renderAmountInWords(i18n, amount)
+          + (brand.showNotes && ret.notes ? renderNote(i18n, bi("returns.detail.notes"), ret.notes) : ""),
+        renderTotals(i18n, [
+          { label: bi("returns.detail.returnTotal"), amount, kind: "grand" },
+          ...taxes.map((x) => ({ label: bi(`vatLabels.${x.label}`), amount: x.amount })),
+          ...(ret.refundRequired ? [{ label: bi(refundDone ? "returns.detail.refunded" : "returns.detail.refundDue"), amount: refund, kind: "due" as const }] : []),
+        ]),
+      ),
+      ret.refundRequired && refundDone
+        ? renderSection(i18n, bi("returns.detail.refundInfo"), renderColumns(
+            `<div>${renderRows(i18n, [
+              { label: bi("returns.detail.refundMethod"), html: ret.refundMethod && escHtml(code("payments.methods", ret.refundMethod)) },
+              { label: bi("returns.detail.refundReference"), html: ret.refundReference && ltr(ret.refundReference) },
+            ])}</div>`,
+            `<div>${renderRows(i18n, [
+              { label: bi("returns.detail.refundDate"), html: ret.refundDate && escHtml(i18n.dateShort(ret.refundDate)) },
+              { label: bi("returns.detail.refundProcessedBy"), html: escHtml(processedBy) },
+            ])}</div>`,
+          ))
+        : "",
+      renderClosing({
+        brand,
+        i18n,
+        message: bi("returns.print.thankYou"),
+        signatures: [{ label: bi("pdfs.common.customerSignature") }, { label: bi("pdfs.common.authorizedSignature") }],
+      }),
+    ],
   });
 
-  const pdf = await htmlToPdf(html, { preferCSSPageSize: true });
-
-  return new Response(Buffer.from(pdf), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="credit-note-${ret.returnNumber}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(html, `credit-note-${ret.returnNumber}`);
 }

@@ -1,21 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getTranslations, getLocale } from "next-intl/server";
-import { format } from "date-fns";
 import { requireOrgUser } from "@/lib/tenant";
 import { forbiddenIfNo } from "@/lib/access";
 import { getBankStatement } from "@/lib/bank-statement";
-import { htmlToPdf } from "@/lib/pdf/render";
-import { getPdfBranding, footerLine } from "@/lib/pdf/branding";
-import { escHtml } from "@/lib/pdf/html";
+import { getPdfI18n } from "@/lib/pdf-i18n";
+import { getPdfBranding } from "@/lib/pdf/branding";
+import { amountHtml, escHtml, ltr, txt } from "@/lib/pdf/html";
 import {
-  renderPdfDocument,
-  renderPdfHeader,
-  renderGrid,
-  renderLabeledBox,
-  renderTable,
-  renderPdfFooter,
-  buildPageNumberFooterTemplate,
-  type PdfTableRow,
+  pdfResponse, renderClosing, renderFacts, renderLetterhead, renderPdfDocument, renderRows, renderTable,
 } from "@/lib/pdf/shell";
 
 // Headless Chromium needs the Node runtime.
@@ -43,109 +34,62 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const stmt = await getBankStatement({ orgId: orgUser.organizationId, bankAccountId: id, from, to });
   if (!stmt) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const locale = await getLocale();
-  const isAr = locale === "ar";
-  const dir = isAr ? "rtl" : "ltr";
-  const t = await getTranslations("settings.banks.statement");
-  const brand = await getPdfBranding(orgUser.organizationId);
+  const [brand, i18n] = await Promise.all([getPdfBranding(orgUser.organizationId), getPdfI18n()]);
+  const { t, bi, code } = i18n;
+  const S = "settings.banks.statement";
 
-  const cur = stmt.account.currency;
-  const money = (n: number) => `${n.toFixed(3)} ${cur}`;
-  const fmtD = (iso: string) => format(new Date(iso), "d MMM yyyy");
-  const typeLabel = (ty: string) => (t.has(`types.${ty}`) ? t(`types.${ty}`) : ty);
-
-  const rows: PdfTableRow[] = stmt.rows.map((r) => ({
-    cells: [
-      `<span class="ltr-numbers">${escHtml(fmtD(r.date))}</span>`,
-      escHtml(typeLabel(r.type)),
-      escHtml(r.description ?? "—"),
-      r.amount > 0 ? `<span class="ltr-numbers" style="color:#15803d">${escHtml(money(r.amount))}</span>` : "",
-      r.amount < 0 ? `<span class="ltr-numbers" style="color:#dc2626">${escHtml(money(Math.abs(r.amount)))}</span>` : "",
-      `<span class="ltr-numbers" style="font-weight:600">${escHtml(money(r.balance))}</span>`,
-    ],
-  }));
-
-  const openingRow: PdfTableRow = {
-    cells: [
-      { content: `<span style="color:#6b7280">${escHtml(t("openingRow"))}</span>`, colSpan: 5 },
-      `<span class="ltr-numbers" style="font-weight:600">${escHtml(money(stmt.openingBalance))}</span>`,
-    ],
-  };
-
-  const emptyRow: PdfTableRow = {
-    cells: [{ content: `<span style="text-align:center;display:block;color:#9ca3af;padding:24px 0">${escHtml(t("empty"))}</span>`, colSpan: 6 }],
-  };
-
-  const header = renderPdfHeader({
-    brand,
-    orgName: `${stmt.account.bankName}${stmt.account.label ? " — " + stmt.account.label : ""}`,
-    orgAddressLines: [
-      `${t("title")}${stmt.account.accountNumber ? " · " + stmt.account.accountNumber : ""}`,
-      `${fmtD(stmt.from)} – ${fmtD(stmt.to)}`,
-    ],
-    docTitle: t("title"),
-    metaRows: [],
-  });
-
-  const summaryGrid = renderGrid(4, [
-    renderLabeledBox({ variant: "highlight", fields: [{ label: t("opening"), value: money(stmt.openingBalance), ltrNumbers: true }] }),
-    `<div class="labeled-box highlight"><div class="box-title">${escHtml(t("totalIn"))}</div><div style="font-size:18px;font-weight:800;color:#15803d" class="ltr-numbers">${escHtml(money(stmt.totalIn))}</div></div>`,
-    `<div class="labeled-box highlight"><div class="box-title">${escHtml(t("totalOut"))}</div><div style="font-size:18px;font-weight:800;color:#dc2626" class="ltr-numbers">${escHtml(money(stmt.totalOut))}</div></div>`,
-    renderLabeledBox({ variant: "highlight", fields: [{ label: t("closing"), value: money(stmt.closingBalance), ltrNumbers: true }] }),
-  ]);
-
-  const table = renderTable({
-    columns: [
-      { header: t("col.date"), align: "start" },
-      { header: t("col.type"), align: "start" },
-      { header: t("col.description"), align: "start" },
-      { header: t("col.in") },
-      { header: t("col.out") },
-      { header: t("col.balance") },
-    ],
-    rows: [openingRow, ...(rows.length > 0 ? rows : [emptyRow])],
-    zebra: true,
-    footerRow: {
-      cells: [
-        { content: escHtml(t("closing")), colSpan: 3 },
-        `<span class="ltr-numbers" style="color:#15803d">${escHtml(money(stmt.totalIn))}</span>`,
-        `<span class="ltr-numbers" style="color:#dc2626">${escHtml(money(stmt.totalOut))}</span>`,
-        `<span class="ltr-numbers">${escHtml(money(stmt.closingBalance))}</span>`,
-      ],
-    },
-  });
-
-  const footer = renderPdfFooter({ primaryLine: footerLine(brand, isAr, "") });
-
-  const body = `
-  ${header}
-  <div class="body" style="padding:20px 0 0">
-    <div style="margin-bottom:16px">${summaryGrid}</div>
-    ${table}
-  </div>
-  ${footer}`;
+  const { account } = stmt;
+  const currency = account.currency === "OMR" ? t("pdfs.common.omr") : account.currency;
+  const money = (n: number) => `${amountHtml(n)} ${escHtml(currency)}`;
+  const accountName = [account.bankName, account.label].filter(Boolean).join(", ");
 
   const html = renderPdfDocument({
-    lang: locale,
-    dir,
+    i18n,
     brand,
-    pageMargin: "10mm",
-    baseFontSize: "12px",
-    title: `${t("title")} — ${stmt.account.bankName}`,
-    body,
+    title: accountName,
+    footerNote: t("pdfs.common.printed", { date: i18n.dateShort(now) }),
+    body: [
+      renderLetterhead({ brand, i18n, title: bi("pdfs.common.titles.bankStatement") }),
+      `<section class="sec">${renderRows(i18n, [
+        { label: bi("pdfs.common.account"), html: `<strong>${escHtml(accountName)}</strong>` },
+        { label: bi("pdfs.common.accountNumber"), html: account.accountNumber && ltr(account.accountNumber) },
+        { label: bi("pdfs.ledger.labels.period"), html: escHtml(`${i18n.dayOnly(stmt.from)} – ${i18n.dayOnly(stmt.to)}`) },
+      ])}</section>`,
+      renderFacts(i18n, [
+        { label: bi(`${S}.opening`), html: money(stmt.openingBalance), big: true },
+        { label: bi(`${S}.totalIn`), html: money(stmt.totalIn), big: true },
+        { label: bi(`${S}.totalOut`), html: money(stmt.totalOut), big: true },
+        { label: bi(`${S}.closing`), html: money(stmt.closingBalance), big: true },
+      ]),
+      `<section class="sec">${renderTable(i18n, {
+        dense: true,
+        columns: [
+          { header: bi(`${S}.col.date`), width: "13%" },
+          { header: bi(`${S}.col.type`), width: "14%" },
+          { header: bi(`${S}.col.description`) },
+          { header: bi(`${S}.col.in`), width: "13%", align: "end" },
+          { header: bi(`${S}.col.out`), width: "13%", align: "end" },
+          { header: bi(`${S}.col.balance`), width: "14%", align: "end" },
+        ],
+        rows: [
+          { kind: "opening", cells: [{ html: escHtml(t(`${S}.openingRow`)), colSpan: 5 }, amountHtml(stmt.openingBalance)] },
+          ...stmt.rows.map((r) => ({
+            cells: [
+              escHtml(i18n.dateShort(r.date)),
+              escHtml(code(`${S}.types`, r.type)),
+              txt(r.description ?? "—"),
+              r.amount > 0 ? amountHtml(r.amount) : "",
+              r.amount < 0 ? amountHtml(-r.amount) : "",
+              amountHtml(r.balance),
+            ],
+          })),
+          ...(stmt.rows.length ? [] : [{ cells: [{ html: escHtml(t(`${S}.empty`)), colSpan: 6 }] }]),
+          { kind: "total", cells: [{ html: escHtml(t(`${S}.closing`)), colSpan: 3 }, amountHtml(stmt.totalIn), amountHtml(stmt.totalOut), amountHtml(stmt.closingBalance)] },
+        ],
+      })}</section>`,
+      renderClosing({ brand, i18n }),
+    ],
   });
 
-  const pdf = await htmlToPdf(html, {
-    preferCSSPageSize: true,
-    displayHeaderFooter: true,
-    headerTemplate: "<span></span>",
-    footerTemplate: buildPageNumberFooterTemplate(),
-  });
-  return new Response(Buffer.from(pdf), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="bank-statement-${stmt.account.bankName.replace(/\s+/g, "-")}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(html, `bank-statement-${account.bankName.replace(/\s+/g, "-")}`);
 }

@@ -1,37 +1,53 @@
-import { buildPdfBaseStyles, type PdfStyleOptions } from "./style";
+import { escHtml } from "../html";
+import { htmlToPdf } from "../render";
+import type { PdfBranding } from "../branding";
+import type { Bi, PdfI18n } from "@/lib/pdf-i18n";
+import { buildPdfStyles, type PdfPaper } from "./style";
 
-export interface PdfDocumentOptions extends PdfStyleOptions {
-  lang: string;
+export interface PdfDocumentOptions {
+  i18n: PdfI18n;
+  brand: PdfBranding;
+  /** Document number or name; shown in the viewer's tab and at the foot of every page. */
   title: string;
-  /** Route-assembled HTML for everything between header and footer. */
-  body: string;
-  /** Extra CSS specific to this one document (should shrink toward empty as more gets promoted into the shell). */
-  extraStyles?: string;
+  /** Blocks in order, letterhead to closing. */
+  body: string[];
+  /** Overrides the paper size in settings (receipts are A5). */
+  paper?: PdfPaper;
+  landscape?: boolean;
+  /** Large faint text across every page: drafts and cancelled documents. */
+  watermark?: Bi;
+  /** More text for the foot of every page, e.g. the print date. */
+  footerNote?: string;
 }
 
-/**
- * Top-level <html> assembler. Owns only the truly universal skeleton —
- * section order/presence genuinely differs per document (expense has no
- * items table; reservation has a 4-col grid + signatures), so that stays
- * route-owned; this just wires together the shared <style> and wraps
- * whatever body HTML the route already assembled from the other builders.
- */
-export function renderPdfDocument(opts: PdfDocumentOptions): string {
-  const { lang, dir, title, body, extraStyles, ...styleOpts } = opts;
+export function renderPdfDocument({ i18n, brand, title, body, paper, landscape, watermark, footerNote }: PdfDocumentOptions): string {
+  const runningFooter = [brand.orgName, title, footerNote].filter(Boolean).join("  ·  ");
   return `<!DOCTYPE html>
-<html lang="${lang}" dir="${dir}">
+<html lang="${i18n.locale}" dir="${i18n.dir}">
 <head>
 <meta charset="utf-8"/>
-<title>${title}</title>
-<style>
-  ${buildPdfBaseStyles({ dir, ...styleOpts })}
-  ${extraStyles ?? ""}
-</style>
+<title>${escHtml([title, brand.orgName].filter(Boolean).join(" · "))}</title>
+<style>${buildPdfStyles({ dir: i18n.dir, brand, paper, landscape, runningFooter })}</style>
 </head>
 <body>
+${watermark ? `<div class="watermark"><span>${escHtml(watermark.a)}<br/>${escHtml(watermark.b)}</span></div>` : ""}
 <div class="page">
-${body}
+${body.join("\n")}
 </div>
 </body>
 </html>`;
+}
+
+/** Renders the document and returns it as an inline PDF response. */
+export async function pdfResponse(html: string, fileName: string): Promise<Response> {
+  const pdf = await htmlToPdf(html);
+  // Headers are Latin-1 only; other characters go in the UTF-8 form (RFC 5987).
+  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return new Response(Buffer.from(pdf), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="${ascii}.pdf"; filename*=UTF-8''${encodeURIComponent(fileName)}.pdf`,
+      "Cache-Control": "no-store",
+    },
+  });
 }

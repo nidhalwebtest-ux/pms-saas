@@ -2,15 +2,22 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * Org-level PDF customization shared by every document template. One small query
- * per render returns branding (logo, brand colour, footer) + section toggles.
- * Templates inject brandRootCss() into their <style> and reference var(--brand)
- * / var(--brand-dark) for the header + primary accents; status colours stay
- * semantic. logoHtml() renders the org logo when enabled.
+ * per render returns branding (logo, brand colour, footer), the company details
+ * for the letterhead, and section toggles. Status colours stay semantic.
  */
 
 export interface PdfBranding {
+  /** As chosen in settings; used for fills and rules. */
   brandColor: string;
-  brandColorDark: string;
+  /** Text colour that is readable on top of brandColor. */
+  onBrand: string;
+  /** Brand colour when it is readable on white, otherwise near-black. */
+  brandText: string;
+  orgName: string;
+  /** Street, then area and city. */
+  orgAddress: string[];
+  orgPhone: string | null;
+  vatNumber: string | null;
   logo: string | null;
   footerText: string | null;
   footerTextAr: string | null;
@@ -22,32 +29,46 @@ export interface PdfBranding {
 }
 
 const DEFAULT_BRAND = "#185FA5";
+const INK = "#111827";
 
-/** Darken a #rrggbb hex by `amt` (0..1) for the header gradient end. */
-function darken(hex: string, amt = 0.18): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  const r = Math.max(0, Math.round(((n >> 16) & 255) * (1 - amt)));
-  const g = Math.max(0, Math.round(((n >> 8) & 255) * (1 - amt)));
-  const b = Math.max(0, Math.round((n & 255) * (1 - amt)));
-  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+/** WCAG relative luminance of #rrggbb: 0 = black, 1 = white. */
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Colours for a company's brand colour, readable whatever colour they picked. */
+export function brandColors(input: string | null | undefined): Pick<PdfBranding, "brandColor" | "onBrand" | "brandText"> {
+  const m = /^#?([0-9a-f]{6})$/i.exec((input ?? "").trim());
+  const brandColor = m ? `#${m[1]}` : DEFAULT_BRAND;
+  const contrastOnWhite = 1.05 / (luminance(brandColor) + 0.05);
+  return {
+    brandColor,
+    onBrand: contrastOnWhite >= 3 ? "#ffffff" : INK,
+    brandText: contrastOnWhite >= 4.5 ? brandColor : INK,
+  };
 }
 
 export async function getPdfBranding(orgId: string): Promise<PdfBranding> {
   const o = await prisma.organization.findUnique({
     where: { id: orgId },
     select: {
-      logo: true,
+      name: true, address: true, city: true, area: true, phone: true, vatNumber: true, logo: true,
       pdfBrandColor: true, pdfFooterText: true, pdfFooterTextAr: true,
       pdfPaperSize: true, pdfShowLogo: true, pdfShowSignature: true,
       pdfShowPaymentHistory: true, pdfShowNotes: true,
     },
   });
-  const brandColor = o?.pdfBrandColor || DEFAULT_BRAND;
   return {
-    brandColor,
-    brandColorDark: darken(brandColor),
+    ...brandColors(o?.pdfBrandColor),
+    orgName: o?.name ?? "",
+    orgAddress: [o?.address, [o?.area, o?.city].filter(Boolean).join(", ")].filter((x): x is string => !!x?.trim()),
+    orgPhone: o?.phone ?? null,
+    vatNumber: o?.vatNumber ?? null,
     logo: o?.logo ?? null,
     footerText: o?.pdfFooterText ?? null,
     footerTextAr: o?.pdfFooterTextAr ?? null,
@@ -57,23 +78,4 @@ export async function getPdfBranding(orgId: string): Promise<PdfBranding> {
     showPaymentHistory: o?.pdfShowPaymentHistory ?? true,
     showNotes: o?.pdfShowNotes ?? true,
   };
-}
-
-/** CSS custom properties to drop at the top of a template's <style>. */
-export function brandRootCss(b: PdfBranding): string {
-  return `:root{--brand:${b.brandColor};--brand-dark:${b.brandColorDark};}`;
-}
-
-/** Logo <img> for a header (returns "" when disabled or absent). */
-export function logoHtml(b: PdfBranding, opts?: { height?: number; className?: string }): string {
-  if (!b.showLogo || !b.logo) return "";
-  const h = opts?.height ?? 40;
-  const cls = opts?.className ? ` class="${opts.className}"` : "";
-  return `<img src="${b.logo}" alt=""${cls} style="height:${h}px;max-width:170px;object-fit:contain;display:block" />`;
-}
-
-/** Resolve the footer line for a locale, falling back to a default. */
-export function footerLine(b: PdfBranding, isAr: boolean, fallback: string): string {
-  const custom = isAr ? (b.footerTextAr || b.footerText) : (b.footerText);
-  return (custom && custom.trim()) || fallback;
 }

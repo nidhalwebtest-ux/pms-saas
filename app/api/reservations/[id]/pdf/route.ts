@@ -1,27 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getTranslations } from "next-intl/server";
+import { NextRequest } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { taxRows } from "@/lib/vat";
 import { verifyShareFromRequest } from "@/lib/share-token";
 import { getDisplayStatus, type StoredStatus } from "@/lib/reservation-status";
-import { DISPLAY_STATUS_KEY, getPdfLocaleContext } from "@/lib/pdf-i18n";
-import { htmlToPdf } from "@/lib/pdf/render";
+import { DISPLAY_STATUS_KEY, getPdfI18n } from "@/lib/pdf-i18n";
 import { getPdfBranding } from "@/lib/pdf/branding";
-import { escHtml } from "@/lib/pdf/html";
+import { amountHtml, escHtml, ltr, txt } from "@/lib/pdf/html";
 import {
-  renderPdfDocument,
-  renderPdfHeader,
-  renderStatusPill,
-  renderSectionLabel,
-  renderGrid,
-  renderFieldStacked,
-  renderTable,
-  renderTotalsBox,
-  renderSignatureBlock,
-  renderPdfFooter,
-  type StatusTone,
-  type PdfTableRow,
+  pdfResponse, renderClosing, renderColumns, renderFacts, renderLetterhead, renderNote, renderParty,
+  renderPdfDocument, renderRows, renderSection, renderSummary, renderTable, renderTotals,
+  type StatusTone, type TotalsRow,
 } from "@/lib/pdf/shell";
 
 // Headless Chromium needs the Node runtime (not edge); allow time for cold-start launch.
@@ -34,7 +23,7 @@ async function getActor() {
   if (!user) return null;
   const dbUser = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { id: true, organizationId: true, organization: true },
+    select: { id: true, organizationId: true },
   });
   return dbUser?.organizationId ? dbUser : null;
 }
@@ -48,16 +37,12 @@ export async function GET(
   // Access via a signed public share link (?t=) OR an authenticated session.
   const share = verifyShareFromRequest(req, "reservation", id);
   let organizationId: string;
-  let organization: NonNullable<Awaited<ReturnType<typeof getActor>>>["organization"] | null;
   if (share) {
     organizationId = share.org;
-    organization = await prisma.organization.findUnique({ where: { id: share.org } });
-    if (!organization) return new Response("Unauthorized", { status: 401 });
   } else {
     const actor = await getActor();
-    if (!actor) return NextResponse.redirect("/login");
+    if (!actor) return new Response("Unauthorized", { status: 401 });
     organizationId = actor.organizationId!;
-    organization = actor.organization;
   }
 
   const r = await prisma.reservation.findUnique({
@@ -79,20 +64,9 @@ export async function GET(
     return new Response("Reservation not found", { status: 404 });
   }
 
-  const org = organization;
-  const brand = await getPdfBranding(organizationId);
-  const ds  = getDisplayStatus(r.status as StoredStatus, r.startDate, r.endDate);
-
-  // ── i18n ──────────────────────────────────────────────────────────────────
-  const { locale, otherLocale, dir, fmtFull, fmtLong } = await getPdfLocaleContext();
-  const t       = await getTranslations({ locale, namespace: "pdfs.reservation" });
-  const tOther  = await getTranslations({ locale: otherLocale, namespace: "pdfs.reservation" });
-  const tVat    = await getTranslations({ locale, namespace: "vatLabels" });
-  const tCommon = await getTranslations({ locale, namespace: "pdfs.common" });
-  const tStatus = await getTranslations({ locale, namespace: "reservations.statuses" });
-  const tUnitTypes = await getTranslations({ locale, namespace: "reservations.detail.unitTypes" });
-
-  const isRtl = dir === "rtl";
+  const [brand, i18n] = await Promise.all([getPdfBranding(organizationId), getPdfI18n()]);
+  const { t, bi, biCur, code } = i18n;
+  const statusKey = DISPLAY_STATUS_KEY[getDisplayStatus(r.status as StoredStatus, r.startDate, r.endDate).label];
 
   // ── Merge units (legacy + junction table) ─────────────────────────────────
   const seen = new Set<string>();
@@ -128,190 +102,115 @@ export async function GET(
     }
   }
 
-  const grandTotal   = Number(r.grandTotal ?? r.totalPrice ?? 0);
-  const amountPaid   = Number(r.amountPaid ?? 0);
-  const balanceDue   = Math.max(0, grandTotal - amountPaid);
-  const isPaid       = balanceDue === 0;
-
-  const fmtUnitType = (type: string) =>
-    tUnitTypes.has(type) ? tUnitTypes(type) : type;
-
-  const today = fmtLong(new Date());
-  const orgName = org?.name ?? t("defaultOrgName");
-
-  const statusKey = DISPLAY_STATUS_KEY[ds.label];
-  const statusLabel = tStatus.has(statusKey) ? tStatus(statusKey) : ds.label;
+  const tenant     = r.tenant;
+  const number     = r.reservationNumber ?? r.id.slice(0, 8).toUpperCase();
+  const monthly    = r.rateType === "monthly";
+  const grandTotal = Number(r.grandTotal ?? r.totalPrice ?? 0);
+  const amountPaid = Number(r.amountPaid ?? 0);
+  const balanceDue = Math.max(0, grandTotal - amountPaid);
+  const cancelled  = r.status === "CANCELLED" || r.status === "NO_SHOW";
 
   const statusTone: StatusTone =
-    r.status === "CHECKED_IN" || r.status === "CONFIRMED" ? "success" :
-    r.status === "COMPLETED"  ? "info" :
-    r.status === "CANCELLED"  ? "danger" : "neutral";
+    cancelled ? "danger" :
+    r.status === "COMPLETED" ? "neutral" :
+    statusKey === "overstay" || statusKey === "overdueArrival" ? "danger" :
+    statusKey === "arrivingToday" || statusKey === "dueCheckout" ? "warning" : "success";
 
-  const durationLabel = r.rateType === "monthly"
-    ? t("duration.months", { count: Math.round(r.totalNights / 30) })
-    : t("duration.nights", { count: r.totalNights });
+  const duration = monthly
+    ? t("pdfs.reservation.duration.months", { count: Math.round(r.totalNights / 30) })
+    : t("pdfs.reservation.duration.nights", { count: r.totalNights });
 
-  const rateTypeLabel = r.rateType === "monthly"
-    ? t("rateTypes.monthly")
-    : t("rateTypes.daily");
+  // Taxes inside the price are information under the total, not additions to it.
+  const taxes: TotalsRow[] = taxRows(r).map((x) => ({ label: bi(`vatLabels.${x.label}`), amount: x.amount }));
+  const totals: TotalsRow[] = [
+    ...(units.length > 1 || r.charges.length > 0 || Number(r.discountAmount) > 0 || (taxes.length > 0 && !r.vatInclusive)
+      ? [{ label: bi("invoices.print.subtotal"), amount: units.reduce((sum, u) => sum + Math.round(Number(u.subtotal) * 1000), 0) / 1000 }]
+      : []),
+    ...r.charges.map((c) => ({ label: { a: c.description, b: "" }, amount: Number(c.amount) })),
+    ...(Number(r.discountAmount) > 0 ? [{ label: bi("pdfs.reservation.discount"), amount: -Number(r.discountAmount) }] : []),
+    ...(r.vatInclusive ? [] : taxes),
+    { label: bi("pdfs.reservation.grandTotal"), amount: grandTotal, kind: "grand" },
+    ...(r.vatInclusive ? taxes : []),
+    ...(amountPaid > 0 ? [{ label: bi("pdfs.reservation.totalPaid"), amount: -amountPaid }] : []),
+    ...(cancelled ? [] : [{ label: bi(balanceDue === 0 ? "pdfs.reservation.fullyPaid" : "pdfs.reservation.balanceDue"), amount: balanceDue, kind: "due" as const }]),
+  ];
 
-  const nightsOrMonthsHeader = r.rateType === "monthly"
-    ? t("table.months")
-    : t("table.nights");
-
-  // ── Unit rows ────────────────────────────────────────────────────────────
-  const unitRows: PdfTableRow[] = units.map((u) => ({
-    cells: [
-      `<strong>${escHtml(u.name)}</strong>`,
-      escHtml(u.propertyName),
-      escHtml(fmtUnitType(u.unitType)),
-      `<span class="ltr-numbers">${Number(u.rateAmount).toFixed(3)}</span>${u.seasonalPriceName ? `<br/><span style="font-size:10px;color:#d97706">${escHtml(u.seasonalPriceName)}</span>` : ""}`,
-      `<span class="ltr-numbers">${u.nights}</span>`,
-      `<span class="ltr-numbers" style="font-weight:700">${Number(u.subtotal).toFixed(3)}</span>`,
-    ],
-  }));
-
-  // ── Payment rows ─────────────────────────────────────────────────────────
-  const tMethods = await getTranslations({ locale, namespace: "payments.methods" });
-  const fmtMethod = (m: string) => (tMethods.has(m) ? tMethods(m) : m);
-
-  const paymentRows = r.payments.map((p) => `
-    <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px;color:#374151">
-      <span>${escHtml(fmtLong(p.date))} — ${escHtml(fmtMethod(p.method))}${p.reference ? ` <span style="color:#9ca3af">(${escHtml(p.reference)})</span>` : ""}</span>
-      <span class="ltr-numbers">${Number(p.amount).toFixed(3)}</span>
-    </div>`).join("");
-
-  // ── Charge rows ──────────────────────────────────────────────────────────
-  const chargeRows = r.charges.length > 0 ? r.charges.map((c) => `
-    <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:12px;color:#374151">
-      <span style="color:#d97706">${escHtml(c.description)}</span>
-      <span class="ltr-numbers">+${Number(c.amount).toFixed(3)}</span>
-    </div>`).join("") : "";
-
-  // ── Header ───────────────────────────────────────────────────────────────
-  // The original design shows the reservation number as a large monospace
-  // figure and the "printed on" date as a small caption below the meta
-  // table, not as ordinary label:value rows — passed via metaExtra since
-  // that layout is visually distinct from a normal meta row.
-  const resNumberBlock = `
-    <div style="font-size:20px;font-weight:800;font-family:monospace;color:#111827;margin-top:10px" class="ltr-numbers">${escHtml(r.reservationNumber ?? r.id.slice(0, 8).toUpperCase())}</div>
-    <div style="font-size:11px;color:#9ca3af;margin-top:3px">${escHtml(t("printedOn", { date: today }))}</div>`;
-
-  const header = renderPdfHeader({
-    brand,
-    orgName,
-    orgAddressLines: [
-      org?.address ? `${org.address}${org?.city ? `, ${org.city}` : ""}` : "",
-      org?.phone ? `${tCommon("tel")}: ${org.phone}` : "",
-    ].filter(Boolean),
-    docTitle: t("title"),
-    metaRows: [],
-    metaExtra: resNumberBlock,
-    statusPill: { label: statusLabel, tone: statusTone },
-  });
-
-  // ── Guest info / stay details (4-col grids) ─────────────────────────────
-  const guestInfoGrid = renderGrid(4, [
-    renderFieldStacked({ dir, label: t("fields.fullName"), value: `${r.tenant.firstName} ${r.tenant.lastName}`, valueSub: r.tenant.fullNameArabic ?? undefined }),
-    renderFieldStacked({ dir, label: t("fields.phone"), value: r.tenant.phone, ltrNumbers: true, valueSub: r.tenant.whatsappNumber ? t("whatsapp", { number: r.tenant.whatsappNumber }) : undefined }),
-    renderFieldStacked({ dir, label: t("fields.idDocument"), value: `${r.tenant.idType?.toUpperCase() ?? "ID"}: ${r.tenant.idNumber ?? tCommon("dash")}` }),
-    renderFieldStacked({ dir, label: t("fields.nationality"), value: r.tenant.nationality ?? tCommon("dash") }),
-  ]);
-
-  const stayDetailsGrid = renderGrid(4, [
-    renderFieldStacked({ dir, label: t("fields.checkIn"), value: fmtFull(r.startDate), valueSub: r.actualCheckIn ? t("actual", { date: fmtFull(r.actualCheckIn) }) : undefined }),
-    renderFieldStacked({ dir, label: t("fields.checkOut"), value: fmtFull(r.endDate), valueSub: r.actualCheckOut ? t("actual", { date: fmtFull(r.actualCheckOut) }) : undefined }),
-    renderFieldStacked({ dir, label: t("fields.duration"), value: durationLabel }),
-    renderFieldStacked({ dir, label: t("fields.rateType"), value: rateTypeLabel }),
-  ]);
-
-  const unitsTable = renderTable({
-    columns: [
-      { header: t("table.unit"), align: "start" },
-      { header: t("table.property"), align: "start" },
-      { header: t("table.type"), align: "start" },
-      { header: t("table.rate") },
-      { header: nightsOrMonthsHeader },
-      { header: t("table.subtotal") },
-    ],
-    rows: unitRows,
-  });
-
-  // ── Financial summary ────────────────────────────────────────────────────
-  const financialRows = units.map((u) => `
-    <div class="totals-row"><span style="color:#6b7280">${escHtml(u.name)}: <span class="ltr-numbers">${u.nights} × ${Number(u.rateAmount).toFixed(3)}</span></span><span class="ltr-numbers">${Number(u.subtotal).toFixed(3)}</span></div>`).join("");
-
-  const financialSummary = `
-    <div style="max-width:360px;margin-${isRtl ? "right" : "left"}:auto">
-      ${financialRows}
-      ${chargeRows ? `<div style="font-size:10px;color:#d97706;text-transform:uppercase;letter-spacing:0.06em;margin-top:8px;margin-bottom:4px">${escHtml(t("extraCharges"))}</div>${chargeRows}` : ""}
-      ${Number(r.discountAmount) > 0 ? `<div class="totals-row"><span>${escHtml(t("discount"))}</span><span class="tone-positive ltr-numbers">-${Number(r.discountAmount).toFixed(3)}</span></div>` : ""}
-      ${taxRows(r).map((x) => `<div class="totals-row"><span>${escHtml(tVat(x.label))}</span><span class="ltr-numbers">${x.amount.toFixed(3)}</span></div>`).join("")}
-      <div class="totals-row tone-grand"><span>${escHtml(t("grandTotal"))}</span><span class="ltr-numbers">${escHtml(t("grandTotalAmount", { amount: grandTotal.toFixed(3) }))}</span></div>
-      ${r.payments.length > 0 ? `
-        <div style="font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.06em;margin-top:16px;margin-bottom:6px">${escHtml(t("paymentsReceived"))}</div>
-        ${paymentRows}
-        <div class="totals-row" style="border-top:1px dashed #e5e7eb;padding-top:6px;margin-top:4px;font-weight:600"><span>${escHtml(t("totalPaid"))}</span><span class="ltr-numbers">${escHtml(t("totalPaidAmount", { amount: amountPaid.toFixed(3) }))}</span></div>` : ""}
-      ${renderTotalsBox({
-        rows: [{
-          label: isPaid ? t("fullyPaid") : t("balanceDue"),
-          value: isPaid ? t("grandTotalAmount", { amount: "0.000" }) : t("grandTotalAmount", { amount: balanceDue.toFixed(3) }),
-          tone: isPaid ? "positive" : "negative",
-          ltrNumbers: true,
-        }],
-      })}
-    </div>`;
-
-  const notesSection = brand.showNotes && r.notes
-    ? `<div class="section">${renderSectionLabel(t("sections.notes"))}<p style="font-size:12px;color:#374151;line-height:1.6">${escHtml(r.notes)}</p></div>`
-    : "";
-
-  const signatureSection = brand.showSignature
-    ? renderSignatureBlock({
-        lines: [
-          { label: `${t("signatures.authorizedBy")} ________________________` },
-          { label: `${t("signatures.guestSignature")} ________________________` },
-        ],
-      })
-    : "";
-
-  const footerPrimaryText = (isRtl ? (brand.footerTextAr || brand.footerText) : brand.footerText)?.trim();
-  const footer = renderPdfFooter({
-    primaryLine: footerPrimaryText || t("footer.thankYou", { name: org?.name ?? t("defaultPropertyDescription") }),
-    secondaryLine: footerPrimaryText ? undefined : tOther("footer.thankYou", { name: org?.name ?? tOther("defaultPropertyDescription") }),
-  });
-
-  const body = `
-  ${header}
-  <div class="body" style="padding:28px 0 0">
-    <div class="section">${renderSectionLabel(t("sections.guestInfo"), tOther("sections.guestInfo"))}${guestInfoGrid}</div>
-    <div class="section">${renderSectionLabel(t("sections.stayDetails"), tOther("sections.stayDetails"))}${stayDetailsGrid}</div>
-    <div class="section">${renderSectionLabel(t("sections.units"), tOther("sections.units"))}${unitsTable}</div>
-    <div class="section">${renderSectionLabel(t("sections.financialSummary"), tOther("sections.financialSummary"))}${financialSummary}</div>
-    ${notesSection}
-    ${signatureSection}
-  </div>
-  ${footer}`;
+  const actual = (d: Date | null) => (d ? escHtml(t("pdfs.reservation.actual", { date: i18n.dateShort(d) })) : undefined);
 
   const html = renderPdfDocument({
-    lang: locale,
-    dir,
+    i18n,
     brand,
-    pageMargin: "15mm",
-    baseFontSize: "12px",
-    title: `${t("title")} ${r.reservationNumber ?? r.id.slice(0, 8)} — ${org?.name ?? ""}`,
-    body,
+    title: number,
+    footerNote: t("pdfs.common.printed", { date: i18n.dateShort(new Date()) }),
+    watermark: r.status === "CANCELLED" ? bi("reservations.statuses.cancelled") : undefined,
+    body: [
+      renderLetterhead({ brand, i18n, title: bi("pdfs.reservation.title"), status: { label: t(`reservations.statuses.${statusKey}`), tone: statusTone } }),
+      renderFacts(i18n, [
+        { label: bi("invoices.print.refNo"), html: ltr(number) },
+        { label: bi("pdfs.reservation.fields.checkIn"), html: escHtml(i18n.dateDay(r.startDate)), sub: actual(r.actualCheckIn) },
+        { label: bi("pdfs.reservation.fields.checkOut"), html: escHtml(i18n.dateDay(r.endDate)), sub: actual(r.actualCheckOut) },
+        { label: bi("pdfs.reservation.fields.duration"), html: escHtml(duration) },
+      ]),
+      renderSection(i18n, bi("pdfs.reservation.sections.guestInfo"), renderColumns(
+        `<div>${renderParty(tenant)}</div>`,
+        `<div>${renderRows(i18n, [
+          { label: bi("pdfs.reservation.fields.phone"), html: tenant.phone && ltr(tenant.phone) },
+          { label: bi("pdfs.common.email"), html: tenant.email && ltr(tenant.email) },
+          { label: tenant.idType && i18n.has(`tenants.idTypes.${tenant.idType}`) ? bi(`tenants.idTypes.${tenant.idType}`) : bi("pdfs.common.idNumber"), html: tenant.idNumber && ltr(tenant.idNumber) },
+          { label: bi("pdfs.reservation.fields.nationality"), html: tenant.nationality && escHtml(code("tenants.form.nationalityLabels", tenant.nationality)) },
+        ])}</div>`,
+      )),
+      renderSection(i18n, bi("pdfs.reservation.sections.units"), renderTable(i18n, {
+        columns: [
+          { header: bi("pdfs.reservation.table.unit") },
+          { header: bi("pdfs.reservation.table.property") },
+          { header: bi("pdfs.reservation.table.type") },
+          { header: bi(monthly ? "pdfs.reservation.fields.duration" : "pdfs.reservation.table.nights"), align: "end" },
+          { header: bi("pdfs.reservation.table.rate"), align: "end" },
+          { header: bi("pdfs.reservation.table.subtotal"), align: "end" },
+        ],
+        rows: units.map((u) => ({
+          cells: [
+            `<strong>${txt(u.name)}</strong>${u.seasonalPriceName ? `<div class="sub">${txt(u.seasonalPriceName)}</div>` : ""}`,
+            txt(u.propertyName),
+            escHtml(code("reservations.detail.unitTypes", u.unitType)),
+            monthly ? escHtml(duration) : ltr(u.nights),
+            amountHtml(Number(u.rateAmount)),
+            amountHtml(Number(u.subtotal)),
+          ],
+        })),
+      })),
+      renderSummary(
+        brand.showNotes && r.notes ? renderNote(i18n, bi("pdfs.reservation.sections.notes"), r.notes) : "",
+        renderTotals(i18n, totals),
+      ),
+      r.payments.length > 0
+        ? renderSection(i18n, bi("pdfs.reservation.paymentsReceived"), renderTable(i18n, {
+            dense: true,
+            columns: [
+              { header: bi("invoices.print.paymentDate"), width: "24%" },
+              { header: bi("invoices.print.paymentMethod") },
+              { header: bi("invoices.print.paymentReference") },
+              { header: biCur("invoices.print.paymentAmount"), width: "20%", align: "end" },
+            ],
+            rows: r.payments.map((p) => ({
+              cells: [
+                escHtml(i18n.dateShort(p.date)),
+                escHtml(`${code("payments.methods", p.method)}${p.isRefund ? ` ${t("pdfs.common.refundSuffix")}` : ""}`),
+                p.reference ? ltr(p.reference) : "—",
+                amountHtml(p.isRefund ? -Number(p.amount) : Number(p.amount)),
+              ],
+            })),
+          }))
+        : "",
+      renderClosing({
+        brand,
+        i18n,
+        message: bi("pdfs.reservation.footer.thankYou", { name: brand.orgName }),
+        signatures: [{ label: bi("pdfs.reservation.signatures.guestSignature") }, { label: bi("pdfs.common.authorizedSignature") }],
+      }),
+    ],
   });
 
-  const pdf = await htmlToPdf(html, { preferCSSPageSize: true });
-  const fileName = `reservation-${r.reservationNumber ?? r.id.slice(0, 8)}.pdf`;
-
-  return new Response(Buffer.from(pdf), {
-    headers: {
-      "Content-Type": "application/pdf",
-      // inline → opens in the browser's PDF viewer (the UI opens it in a new tab)
-      "Content-Disposition": `inline; filename="${fileName}"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(html, `reservation-${number}`);
 }

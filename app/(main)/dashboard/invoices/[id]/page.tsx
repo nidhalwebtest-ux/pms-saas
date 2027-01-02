@@ -17,6 +17,7 @@ import { getTranslations, getLocale } from "next-intl/server";
 import { requireOrgUser } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 import { taxRows } from "@/lib/vat";
+import { parseLineItem } from "@/lib/pdf/line-item";
 import InvoiceActions from "./InvoiceActions";
 import {
   Alert,
@@ -28,16 +29,6 @@ import {
   type PaymentMethodKey,
 } from "@/components/ui";
 import { ArrowUturnLeftIcon } from "@heroicons/react/24/outline";
-
-// ── Types ──────────────────────────────────────────────────────────────────────
-
-interface PriceSegment {
-  days?: number;
-  nights?: number;
-  label: string;
-  rate?: number;
-  subtotal: number;
-}
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -158,6 +149,7 @@ export default async function InvoiceDetailPage({
   const tStatus = await getTranslations("invoices.statuses");
   const tDet    = await getTranslations("invoices.detail");
   const tVat = await getTranslations("vatLabels");
+  const tPdf = await getTranslations("pdfs.common");
   const tType   = await getTranslations("invoices.types");
   const tMethod = await getTranslations("invoices.paymentMethods");
   const tRetStatus = await getTranslations("returns.statuses");
@@ -311,46 +303,33 @@ export default async function InvoiceDetailPage({
               </thead>
               <tbody className="divide-y divide-gray-100 bg-white">
                 {invoice.lineItems.map((item) => {
-                  const breakdown = item.priceBreakdown as PriceSegment[] | null;
+                  // Each stored line already is one price period (see lib/invoice-engine.ts),
+                  // so its own quantity and rate are the breakdown. Same wording as the PDF.
+                  const p = parseLineItem(item.description, item.unit?.name ?? null);
+                  const rate = p.from ? p.rateName ?? tPdf("standardRate") : null;
+                  const dates = p.from && p.to ? `${fmtDate(p.from)} – ${fmtDate(p.to)}` : null;
+                  const season = item.seasonalPriceName && !(rate ?? p.text)?.includes(item.seasonalPriceName) ? item.seasonalPriceName : null;
+                  const [first, ...more] = [p.unit, rate, p.text, dates, season].filter(Boolean);
                   return (
-                    <>
-                      <tr key={item.id}>
-                        <td className="py-3 ps-5 pe-3 text-sm text-gray-900">
-                          <div className="font-medium">
-                            {item.unit ? `${item.unit.name} — ` : ""}{item.description}
+                    <tr key={item.id}>
+                      <td className="py-3 ps-5 pe-3 text-sm text-gray-900">
+                        <div className="font-medium"><bdi>{first}</bdi></div>
+                        {more.length > 0 && (
+                          <div className="text-xs text-gray-500 mt-0.5">
+                            {more.map((part, i) => <span key={i}>{i > 0 && " · "}<bdi>{part}</bdi></span>)}
                           </div>
-                          {item.seasonalPriceName && (
-                            <div className="text-xs text-indigo-600 mt-0.5">{item.seasonalPriceName}</div>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 text-sm text-end text-gray-600 ltr-numbers">
-                          {breakdown ? "—" : Number(item.quantity).toFixed(0)}
-                        </td>
-                        <td className="px-3 py-3 text-sm text-end text-gray-600 ltr-numbers">
-                          {breakdown ? "—" : `${Number(item.unitPrice).toFixed(3)} OMR`}
-                        </td>
-                        <td className="px-5 py-3 text-sm text-end font-semibold text-gray-900 ltr-numbers">
-                          {Number(item.lineTotal).toFixed(3)} OMR
-                        </td>
-                      </tr>
-                      {breakdown && breakdown.map((seg, si) => (
-                        <tr key={`${item.id}-seg-${si}`} className="bg-gray-50/60">
-                          <td className="py-1.5 ps-9 pe-3 text-xs text-gray-500">
-                            <span className="text-gray-400 me-1.5">└</span>
-                            {seg.label}
-                          </td>
-                          <td className="px-3 py-1.5 text-xs text-end text-gray-500 ltr-numbers">
-                            {seg.days ?? seg.nights ?? "—"}
-                          </td>
-                          <td className="px-3 py-1.5 text-xs text-end text-gray-500 ltr-numbers">
-                            {seg.rate !== undefined ? `${Number(seg.rate).toFixed(3)} OMR` : "—"}
-                          </td>
-                          <td className="px-5 py-1.5 text-xs text-end text-gray-600 font-medium ltr-numbers">
-                            {Number(seg.subtotal).toFixed(3)} OMR
-                          </td>
-                        </tr>
-                      ))}
-                    </>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-sm text-end text-gray-600 ltr-numbers">
+                        {Number(item.quantity)}
+                      </td>
+                      <td className="px-3 py-3 text-sm text-end text-gray-600 ltr-numbers">
+                        {Number(item.unitPrice).toFixed(3)} OMR
+                      </td>
+                      <td className="px-5 py-3 text-sm text-end font-semibold text-gray-900 ltr-numbers">
+                        {Number(item.lineTotal).toFixed(3)} OMR
+                      </td>
+                    </tr>
                   );
                 })}
                 {invoice.lineItems.length === 0 && (

@@ -18,7 +18,7 @@ Update the **Status** column when an item starts or finishes.
 | 6  | Pricing Management module                 | 2 · Revenue        | M    | Done — seasons, bulk rates, rate calendar, stay rules; season migration runs after prod promote |
 | 7  | Better transaction PDFs                   | 3 · Core polish    | M    | Todo    |
 | 8  | Better data migration (CSV import)        | 3 · Core polish    | M    | Todo    |
-| 9  | Merge duplicate tenants                   | 3 · Core polish    | M    | Todo    |
+| 9  | Merge duplicate tenants                   | 3 · Core polish    | M    | Built — run prisma/sql/2027-01-02-tenant-merge.sql before deploying |
 | 10 | Professional website themes               | 4 · Growth         | L    | Done (uncommitted phase D) — speed, themes, sections + preview, SEO, season pages, custom domains |
 | 11 | Blog articles for SEO                     | 4 · Growth         | M    | Todo    |
 | 12 | Better demo tour                          | 4 · Growth         | S    | Todo    |

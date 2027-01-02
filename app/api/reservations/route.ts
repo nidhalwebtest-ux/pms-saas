@@ -180,9 +180,9 @@ export async function POST(req: NextRequest) {
 
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { organizationId: true },
+    select: { organizationId: true, mergedIntoId: true },
   });
-  if (!tenant || tenant.organizationId !== actor.organizationId)
+  if (!tenant || tenant.organizationId !== actor.organizationId || tenant.mergedIntoId)
     return NextResponse.json({ error: "Tenant not found." }, { status: 404 });
 
   // ── Verify units belong to org and compute pricing ─────────────────────────

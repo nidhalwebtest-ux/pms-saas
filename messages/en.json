@@ -448,6 +448,7 @@
     "tenantList": "Tenant List",
     "newTenant": "New Tenant",
     "tenantLedger": "Tenant Ledger",
+    "duplicateTenants": "Duplicate Tenants",
     "reservations": "Reservations",
     "invoices": "Invoices",
     "returns": "Returns",
@@ -1413,6 +1414,97 @@
     }
   },
   "tenants": {
+    "duplicates": {
+      "title": "Duplicate tenants",
+      "subtitle": "Tenants that look like the same person. Merge them to keep one record with all the history.",
+      "back": "Back to tenants",
+      "reasons": {
+        "all": "All",
+        "id": "ID number",
+        "phone": "Phone",
+        "email": "Email",
+        "name": "Name"
+      },
+      "levels": {
+        "high": "Very likely",
+        "medium": "Likely",
+        "low": "Possible"
+      },
+      "separator": ", ",
+      "sameValues": "Same: {values}",
+      "idsDiffer": "ID numbers are different",
+      "card": {
+        "phone": "Phone",
+        "idNumber": "ID",
+        "email": "Email",
+        "added": "Added"
+      },
+      "records": "Reservations: {reservations} · Invoices: {invoices} · Payments: {payments}",
+      "blacklisted": "Blacklisted",
+      "search": "Search name, phone or ID",
+      "noResults": "No duplicates match this filter.",
+      "showMore": "Show more ({count})",
+      "notDuplicate": "Not a duplicate",
+      "review": "Review and merge",
+      "dismissed": "Marked as different people",
+      "managersOnly": "Only owners and managers can merge tenants.",
+      "emptyTitle": "No duplicates found",
+      "emptyBody": "Every tenant has a different ID number, phone, email and name.",
+      "errors": {
+        "forbidden": "Only owners and managers can merge tenants.",
+        "not_found": "One of these tenants was already merged or removed. Refresh the page.",
+        "same": "Choose two different tenants.",
+        "failed": "Something went wrong and nothing was changed. Try again."
+      },
+      "merge": {
+        "title": "Merge tenants",
+        "subtitle": "All records move to the tenant you keep.",
+        "keepWhich": "Which tenant do you want to keep?",
+        "loading": "Comparing the two records…",
+        "chooseValues": "Choose the correct values",
+        "chooseHint": "Only values that are different are listed. Empty fields are filled automatically, and notes and tags are combined.",
+        "noConflicts": "The two records have no conflicting values.",
+        "idsDifferWarning": "These tenants have different ID numbers, so they may be two people with the same name.",
+        "effectTitle": "{merged} will be merged into {kept}",
+        "effectBody": "These records move to the kept tenant: {reservations} reservations, {invoices} invoices, {payments} payments. Existing invoices and receipts will show the kept tenant’s details. You can’t undo this from the app.",
+        "cancel": "Cancel",
+        "confirm": "Merge tenants",
+        "done": "{merged} was merged into {kept}",
+        "fields": {
+          "name": "Name",
+          "fullNameArabic": "Arabic name",
+          "identity": "ID number, expiry date and photos",
+          "phone": "Phone",
+          "phoneSecondary": "Secondary phone",
+          "whatsappNumber": "WhatsApp",
+          "email": "Email",
+          "nationality": "Nationality",
+          "gender": "Gender",
+          "dateOfBirth": "Date of birth",
+          "address": "Address",
+          "emergency": "Emergency contact",
+          "tenantType": "Guest type and company",
+          "source": "Source",
+          "classification": "Classification",
+          "preferredFloor": "Preferred floor",
+          "preferredUnitType": "Preferred unit type",
+          "preferredPaymentMethod": "Preferred payment",
+          "specialRequests": "Special requests"
+        }
+      },
+      "warning": {
+        "title": "This tenant may be a duplicate",
+        "more": "{count} more possible duplicates"
+      },
+      "create": {
+        "title": "This tenant may already exist",
+        "hint": "Check before creating a new record. You can still continue if it is a different person."
+      },
+      "history": {
+        "title": "Merge history",
+        "line": "{name} was merged into this tenant on {date} by {user}"
+      }
+    },
     "title": "Tenants & Guests",
     "recordsCount": "{count, plural, =0 {No records} one {# record} other {# records}}",
     "newTenantBtn": "New Tenant",

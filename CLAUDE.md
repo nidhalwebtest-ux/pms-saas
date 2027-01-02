@@ -97,6 +97,8 @@ June-September) and long-term monthly rentals.
 
 ## What's Built
 - Core: auth, onboarding, roles and permissions (RBAC), team invitations, buildings, units, tenants
+- Duplicate tenants: detection, warnings and merge. Merged tenants are soft-deleted (`mergedIntoId` set), so
+  every tenant list, search or match query must filter on `mergedIntoId: null`
 - Reservations: multi-unit booking, edit, check-in/out, extend, move unit (with billing), cancel/no-show,
   availability calendar, dashboards
 - Pricing: central seasons, bulk rates, rate calendar, stay rules (weekend %, minimum stay, long-stay discount)
@@ -118,10 +120,9 @@ ROADMAP.md holds the full scope of each item. Status as of 2 Jan 2027, in sugges
 3. WhatsApp: test with a real number, then automatic reminders and an inbox
 4. Task management (cleaning, maintenance)
 5. Calendar sync with Airbnb / Booking.com (proposed, not on ROADMAP.md yet)
-6. Merge duplicate tenants
-7. Polish: import of payments, opening balances and saved mappings; PDF footers and terms; shorter demo tour;
+6. Polish: import of payments, opening balances and saved mappings; PDF footers and terms; shorter demo tour;
    dashboard speed measured while logged in
-8. Later: documents with expiry alerts, AI assistant, Google booking, mobile app
+7. Later: documents with expiry alerts, AI assistant, Google booking, mobile app
 
 ## Checks
 - `npx tsc --noEmit`, `npx next build`, and `TZ=UTC npx tsx --test $(find lib -name '*.test.ts')`

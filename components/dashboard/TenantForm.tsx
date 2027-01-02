@@ -28,6 +28,7 @@ import {
 import { createTenant, updateTenant } from "@/app/(main)/dashboard/tenants/actions";
 import { createIdDocumentUpload } from "@/app/(main)/dashboard/tenants/id-document-actions";
 import { ID_DOCUMENT_TYPES, isPdfDocument } from "@/lib/id-documents";
+import type { DuplicateReason } from "@/lib/tenant-duplicates";
 import { PhoneInput, SearchableSelect, type SearchableSelectOption } from "@/components/ui";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -308,7 +309,7 @@ function QuickAddForm({
   onSwitchFull, firstName, setFirstName, lastName, setLastName,
   idType, setIdType, tenantType, setTenantType,
   source, setSource, phone, setPhone, nationality, setNationality,
-  idNumber, setIdNumber, dupCheck, isPending,
+  idNumber, setIdNumber, dupCheck, isPending, warning,
 }: {
   onSwitchFull:    () => void;
   firstName:       string; setFirstName:   (v: string) => void;
@@ -321,6 +322,7 @@ function QuickAddForm({
   idNumber:        string; setIdNumber:    (v: string) => void;
   dupCheck:        DupState;
   isPending:       boolean;
+  warning:         React.ReactNode;
 }) {
   const tFld   = useTranslations("tenants.form.fields");
   const tPh    = useTranslations("tenants.form.placeholders");
@@ -404,6 +406,7 @@ function QuickAddForm({
           </select>
         </div>
       </div>
+      <div className="mt-4">{warning}</div>
       <div className="mt-5 flex items-center justify-between border-t border-gray-100 pt-4">
         <button type="button" onClick={onSwitchFull}
           className="text-xs font-medium text-blue-600 hover:underline">
@@ -420,7 +423,31 @@ function QuickAddForm({
 
 // ── Duplicate detection state type ────────────────────────────────────────────
 
+type DupMatch = { id: string; name: string; phone: string | null; reasons: DuplicateReason[] };
 type DupState = { status: "idle" | "checking" | "found" | "clear"; tenantId?: string; name?: string };
+
+/** Existing tenants that share a phone, email or name (ID matches show under the ID field). */
+function PossibleDuplicates({ matches }: { matches: DupMatch[] }) {
+  const t = useTranslations("tenants.duplicates");
+  if (matches.length === 0) return null;
+  return (
+    <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+        <ExclamationTriangleIcon className="h-4 w-4 shrink-0" /> {t("create.title")}
+      </p>
+      <ul className="mt-1.5 space-y-1">
+        {matches.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-center gap-x-2 text-sm text-amber-900">
+            <Link href={`/dashboard/tenants/${m.id}`} target="_blank" className="font-semibold text-blue-700 hover:underline">{m.name}</Link>
+            {m.phone && <bdi dir="ltr" className="text-xs">{m.phone}</bdi>}
+            <span className="text-xs">{t("sameValues", { values: m.reasons.map((r) => t(`reasons.${r}`)).join(t("separator")) })}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-xs text-amber-700">{t("create.hint")}</p>
+    </div>
+  );
+}
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
@@ -481,18 +508,40 @@ export default function TenantForm({ initialData, onSuccess }: Props) {
 
   // Duplicate detection
   const [dupCheck, setDupCheck] = useState<DupState>({ status: "idle" });
+  const [dupMatches, setDupMatches] = useState<DupMatch[]>([]);
+  const [emailToCheck, setEmailToCheck] = useState("");
   useEffect(() => {
-    if (isEdit || !idNumber || idNumber.length < 3) { setDupCheck({ status: "idle" }); return; }
-    setDupCheck({ status: "checking" });
+    const hasId = idNumber.trim().length >= 3;
+    const hasName = !!firstName.trim() && !!lastName.trim();
+    if (isEdit || (!hasId && !hasName && !emailToCheck && phone.replace(/\D/g, "").length < 7)) {
+      setDupCheck({ status: "idle" });
+      setDupMatches([]);
+      return;
+    }
+    setDupCheck({ status: hasId ? "checking" : "idle" });
+    const ctrl = new AbortController();
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/tenants/check-duplicate?idNumber=${encodeURIComponent(idNumber)}`);
+        const r = await fetch("/api/tenants/check-duplicate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ firstName, lastName, idNumber, phone, whatsappNumber: whatsapp, email: emailToCheck }),
+          signal: ctrl.signal,
+        });
         const d = await r.json();
-        setDupCheck(d.exists ? { status: "found", tenantId: d.tenantId, name: d.name } : { status: "clear" });
-      } catch { setDupCheck({ status: "idle" }); }
+        if (!d.success) throw new Error(d.error);
+        const matches: DupMatch[] = d.data.matches;
+        const byId = matches.find((m) => m.reasons.includes("id"));
+        setDupMatches(matches.filter((m) => m !== byId));
+        setDupCheck(byId ? { status: "found", tenantId: byId.id, name: byId.name } : { status: hasId ? "clear" : "idle" });
+      } catch {
+        if (ctrl.signal.aborted) return;
+        setDupCheck({ status: "idle" });
+        setDupMatches([]);
+      }
     }, 450);
-    return () => clearTimeout(t);
-  }, [idNumber, isEdit]);
+    return () => { clearTimeout(t); ctrl.abort(); };
+  }, [firstName, lastName, idNumber, phone, whatsapp, emailToCheck, isEdit]);
 
   // WhatsApp same-as-phone
   useEffect(() => { if (sameAsPhone) setWhatsapp(phone); }, [sameAsPhone, phone]);
@@ -573,6 +622,7 @@ export default function TenantForm({ initialData, onSuccess }: Props) {
             nationality={nationality} setNationality={setNationality}
             idNumber={idNumber} setIdNumber={setIdNumber}
             dupCheck={dupCheck} isPending={isPending}
+            warning={<PossibleDuplicates matches={dupMatches} />}
           />
         </form>
       </div>
@@ -703,7 +753,7 @@ export default function TenantForm({ initialData, onSuccess }: Props) {
                   </Link>
                 </div>
               )}
-              {dupCheck.status === "clear" && (
+              {dupCheck.status === "clear" && dupMatches.length === 0 && (
                 <p className="mt-1.5 flex items-center gap-1 text-xs text-emerald-600">
                   <CheckIcon className="h-3.5 w-3.5" /> {tDup("newGuest")}
                 </p>
@@ -764,6 +814,7 @@ export default function TenantForm({ initialData, onSuccess }: Props) {
             <div>
               <label className="mb-1.5 block text-sm font-medium text-gray-700">{tFld("email")} <span className="text-xs font-normal text-gray-400">{tFld("optional")}</span></label>
               <input type="email" name="email" defaultValue={initialData?.email ?? ""}
+                onBlur={(e) => setEmailToCheck(e.target.value.trim())}
                 placeholder={tPh("email")}
                 className="block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
             </div>
@@ -936,6 +987,8 @@ export default function TenantForm({ initialData, onSuccess }: Props) {
             <input type="hidden" name="tags_json" value={JSON.stringify(tags)} />
           </div>
         </Section>
+
+        <PossibleDuplicates matches={dupMatches} />
 
         {/* ── Submit bar ───────────────────────────────────────────────── */}
         <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">

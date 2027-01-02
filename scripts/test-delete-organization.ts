@@ -38,6 +38,11 @@ async function makeOrg(tag: string) {
   const tenant = await db.tenant.create({
     data: { organizationId, firstName: "T", lastName: tag, phone: "+96890000000", createdById: user.id },
   });
+  const merged = await db.tenant.create({
+    data: { organizationId, firstName: "M", lastName: tag, phone: "+96890000000", isActive: false, mergedIntoId: tenant.id },
+  });
+  await db.tenantMerge.create({ data: { organizationId, keptTenantId: tenant.id, mergedTenantId: merged.id, snapshot: {} } });
+  await db.tenantNotDuplicate.create({ data: { organizationId, tenantAId: tenant.id, tenantBId: merged.id } });
   const broker = await db.broker.create({ data: { organizationId, name: `Broker ${tag}` } });
   await db.channelCommission.create({ data: { organizationId, source: "airbnb", rate: $("15") } });
   const reservation = await db.reservation.create({

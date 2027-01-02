@@ -59,6 +59,8 @@ export async function deleteOrganizationData(
       db.reservationActivity.deleteMany({ where: org }),
       db.reservationUnit.deleteMany({ where: { reservation: { organizationId } } }),
       db.reservation.deleteMany({ where: { OR: [{ organizationId }, { tenant: { organizationId } }] } }),
+      db.tenantMerge.deleteMany({ where: org }),
+      db.tenantNotDuplicate.deleteMany({ where: org }),
       db.tenant.deleteMany({ where: org }),
 
       // ── Setup data ────────────────────────────────────────────────────────

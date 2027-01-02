@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
   const tenants = await prisma.tenant.findMany({
     where: {
       organizationId: orgId,
+      mergedIntoId: null,
       ...(q && {
         OR: [
           { firstName:  { contains: q, mode: "insensitive" } },
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing required fields." }, { status: 400 });
 
   const dup = await prisma.tenant.findFirst({
-    where: { organizationId: orgId, idNumber },
+    where: { organizationId: orgId, idNumber, mergedIntoId: null },
     select: { id: true },
   });
   if (dup) return NextResponse.json({ error: "ID number already exists." }, { status: 409 });

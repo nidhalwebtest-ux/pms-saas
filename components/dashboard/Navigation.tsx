@@ -64,6 +64,7 @@ const navigationConfig: NavItem[] = [
       { labelKey: "tenantList",   href: "/dashboard/tenants" },
       { labelKey: "newTenant",    href: "/dashboard/tenants/new" },
       { labelKey: "tenantLedger", href: "/dashboard/tenants/ledger" },
+      { labelKey: "duplicateTenants", href: "/dashboard/tenants/duplicates" },
     ],
   },
   {

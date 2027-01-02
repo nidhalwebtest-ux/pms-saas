@@ -61,7 +61,7 @@ export async function confirmWebsiteRequest(requestId: string): Promise<ConfirmR
 
   // Guest → tenant (match by phone within the org, else create a minimal record).
   let tenant = await prisma.tenant.findFirst({
-    where: { organizationId: orgId, phone: reqRow.guestPhone }, select: { id: true },
+    where: { organizationId: orgId, phone: reqRow.guestPhone, mergedIntoId: null }, select: { id: true },
   });
   if (!tenant) {
     const parts = reqRow.guestName.trim().split(/\s+/);

@@ -101,7 +101,7 @@ export async function createTenant(fd: FormData): Promise<ActionResponse> {
   // Duplicate id_number check within org
   if (fields.idNumber) {
     const dup = await prisma.tenant.findFirst({
-      where: { organizationId: actor.organizationId!, idNumber: fields.idNumber },
+      where: { organizationId: actor.organizationId!, idNumber: fields.idNumber, mergedIntoId: null },
       select: { id: true },
     });
     if (dup) return { error: "A tenant with this ID number already exists." };
@@ -146,7 +146,7 @@ export async function updateTenant(fd: FormData): Promise<ActionResponse> {
   // Duplicate check (exclude self)
   if (fields.idNumber) {
     const dup = await prisma.tenant.findFirst({
-      where: { organizationId: actor.organizationId!, idNumber: fields.idNumber, NOT: { id } },
+      where: { organizationId: actor.organizationId!, idNumber: fields.idNumber, mergedIntoId: null, NOT: { id } },
       select: { id: true },
     });
     if (dup) return { error: "Another tenant with this ID number already exists." };

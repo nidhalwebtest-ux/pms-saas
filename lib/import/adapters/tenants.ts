@@ -279,7 +279,7 @@ export const tenantsAdapter: ImportAdapter<TenantRow> = {
     let existingIdNumbers = ctx.cache.get(cacheKey) as Set<string> | undefined;
     if (!existingIdNumbers) {
       const rows = await prisma.tenant.findMany({
-        where: { organizationId: ctx.organizationId, idNumber: { not: null } },
+        where: { organizationId: ctx.organizationId, idNumber: { not: null }, mergedIntoId: null },
         select: { idNumber: true },
       });
       existingIdNumbers = new Set(rows.map((r) => r.idNumber!.trim().toLowerCase()));
@@ -341,6 +341,11 @@ export const tenantsAdapter: ImportAdapter<TenantRow> = {
     if (invoiceCount > 0) {
       throw new Error(`blocked_by_invoices:${invoiceCount}`);
     }
+    // A merged tenant is part of another record's history; deleting it would lose that.
+    const mergeCount = await prisma.tenantMerge.count({
+      where: { organizationId, OR: [{ keptTenantId: entityId }, { mergedTenantId: entityId }] },
+    });
+    if (mergeCount > 0) throw new Error("blocked_by_merge");
     await prisma.tenant.delete({ where: { id: entityId } });
   },
 };

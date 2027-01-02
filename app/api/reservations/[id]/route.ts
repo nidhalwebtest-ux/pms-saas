@@ -404,9 +404,9 @@ export async function PUT(
 
   const tenant = await prisma.tenant.findUnique({
     where:  { id: tenantId },
-    select: { organizationId: true },
+    select: { organizationId: true, mergedIntoId: true },
   });
-  if (!tenant || tenant.organizationId !== actor.organizationId)
+  if (!tenant || tenant.organizationId !== actor.organizationId || tenant.mergedIntoId)
     return NextResponse.json({ error: "Tenant not found." }, { status: 404 });
 
   const unitRecords = await prisma.unit.findMany({

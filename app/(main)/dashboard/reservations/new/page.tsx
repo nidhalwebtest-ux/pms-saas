@@ -31,7 +31,7 @@ export default async function NewReservationPage({
 
   // Need at least one property + one tenant
   const tenantCount = await prisma.tenant.count({
-    where: { organizationId: dbUser.organizationId },
+    where: { organizationId: dbUser.organizationId, mergedIntoId: null },
   });
 
   // Pre-selection from query params (e.g. coming from a unit detail or tenant
@@ -44,7 +44,7 @@ export default async function NewReservationPage({
   const [defaultTenant, defaultUnit, selectedPropertyId] = await Promise.all([
     tenantId
       ? prisma.tenant.findFirst({
-          where:  { id: tenantId, organizationId: dbUser.organizationId },
+          where:  { id: tenantId, organizationId: dbUser.organizationId, mergedIntoId: null },
           select: {
             id: true, firstName: true, lastName: true,
             phone: true, email: true,

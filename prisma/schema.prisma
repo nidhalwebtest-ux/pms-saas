@@ -303,6 +303,8 @@ model Organization {
   roles              Role[]
   properties         Property[]
   tenants            Tenant[]
+  tenantMerges TenantMerge[]
+  tenantNotDuplicates TenantNotDuplicate[]
   invitations        Invitation[]
   invoices           Invoice[]
   expenseCategories  ExpenseCat[]
@@ -573,6 +575,11 @@ model Tenant {
   tags                   String[] @default([])
 
   isActive       Boolean   @default(true)
+  // Set when this record was merged into another one (soft delete). Lists,
+  // searches and duplicate checks must filter on mergedIntoId: null.
+  mergedIntoId   String?
+  mergedInto     Tenant?   @relation("TenantMergedInto", fields: [mergedIntoId], references: [id])
+  mergedFrom     Tenant[]  @relation("TenantMergedInto")
   totalStays     Int       @default(0)
   totalSpent     Decimal   @default(0) @db.Decimal(10, 3)
   firstStayDate  DateTime?
@@ -595,6 +602,40 @@ model Tenant {
   // organizationId backs the `tenant: { organizationId }` relation filter
   // used on nearly every reservation/dashboard/report query that touches
   // the tenant relation.
+  @@index([organizationId])
+  @@index([mergedIntoId])
+}
+
+/// One row per tenant merge: who did it, and the original values of both records.
+model TenantMerge {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  keptTenantId   String
+  mergedTenantId String
+  mergedById     String?
+  snapshot       Json         // { keptBefore, mergedBefore, moved: { reservations, invoices, payments, returns } }
+
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([keptTenantId])
+}
+
+/// A pair the user marked "not a duplicate". tenantAId is always the smaller id.
+model TenantNotDuplicate {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  tenantAId      String
+  tenantBId      String
+  createdById    String?
+
+  createdAt      DateTime     @default(now())
+
+  @@unique([tenantAId, tenantBId])
   @@index([organizationId])
 }
 

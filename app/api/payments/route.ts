@@ -55,9 +55,9 @@ export async function POST(req: NextRequest) {
   // Verify tenant belongs to org
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { organizationId: true },
+    select: { organizationId: true, mergedIntoId: true },
   });
-  if (!tenant || tenant.organizationId !== orgUser.organizationId) {
+  if (!tenant || tenant.organizationId !== orgUser.organizationId || tenant.mergedIntoId) {
     return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
   }
 

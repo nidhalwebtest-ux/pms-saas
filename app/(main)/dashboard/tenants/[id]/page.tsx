@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { assertView } from "@/lib/access";
 import { isPdfDocument } from "@/lib/id-documents";
 import Link from "next/link";
@@ -16,9 +16,13 @@ import {
   PlusIcon,
 } from "@heroicons/react/24/outline";
 import {
+  Alert,
   Badge,
   getTenantClassBadge,
 } from "@/components/ui";
+import { findMatchesFor } from "@/lib/tenant-duplicates";
+import { canMergeTenants, loadDuplicateData } from "@/lib/tenant-duplicates-server";
+import { tenantDisplayName } from "@/lib/tenant-display";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { getSelectedPropertyId } from "@/lib/selected-property";
@@ -121,6 +125,34 @@ export default async function TenantProfilePage({
   if (!tenant || tenant.organizationId !== orgId) {
     return notFound();
   }
+  // Old links to a merged record lead to the one that was kept.
+  if (tenant.mergedIntoId) redirect(`/dashboard/tenants/${tenant.mergedIntoId}`);
+
+  const tDup = await getTranslations("tenants.duplicates");
+  const [dupData, merges] = await Promise.all([
+    loadDuplicateData(orgId),
+    prisma.tenantMerge.findMany({
+      where: { keptTenantId: id, organizationId: orgId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, createdAt: true, mergedTenantId: true, mergedById: true },
+    }),
+  ]);
+  const dupById = new Map(dupData.tenants.map((d) => [d.id, d]));
+  const duplicates = findMatchesFor(tenant, dupData.tenants, dupData.dismissed)
+    .filter((m) => m.warn)
+    .map((m) => ({ ...m, name: tenantDisplayName(dupById.get(m.id)!) }));
+  const [mergedTenants, mergedByUsers] = merges.length
+    ? await Promise.all([
+        prisma.tenant.findMany({
+          where: { id: { in: merges.map((m) => m.mergedTenantId) }, organizationId: orgId },
+          select: { id: true, firstName: true, lastName: true, tenantType: true, corporateName: true },
+        }),
+        prisma.user.findMany({
+          where: { id: { in: merges.flatMap((m) => m.mergedById ?? []) }, organizationId: orgId },
+          select: { id: true, firstName: true, lastName: true },
+        }),
+      ])
+    : [[], []];
 
   const canEditTenant = access.canEdit("tenants");
 
@@ -330,6 +362,37 @@ export default async function TenantProfilePage({
         </div>
       )}
 
+      {/* Possible duplicates */}
+      {duplicates.length > 0 && (
+        <Alert
+          className="mb-6"
+          variant="warning"
+          title={tDup("warning.title")}
+          description={
+            <ul className="mt-1 space-y-1">
+              {duplicates.slice(0, 5).map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center gap-x-2">
+                  <Link href={`/dashboard/tenants/${d.id}`} className="font-semibold underline">{d.name}</Link>
+                  <span>{tDup("sameValues", { values: d.reasons.map((r) => tDup(`reasons.${r}`)).join(tDup("separator")) })}</span>
+                  {canMergeTenants(access) && (
+                    <Link href={`/dashboard/tenants/duplicates?a=${id}&b=${d.id}`} className="font-semibold text-blue-700 hover:underline">
+                      {tDup("review")}
+                    </Link>
+                  )}
+                </li>
+              ))}
+              {duplicates.length > 5 && (
+                <li>
+                  <Link href="/dashboard/tenants/duplicates" className="underline">
+                    {tDup("warning.more", { count: duplicates.length - 5 })}
+                  </Link>
+                </li>
+              )}
+            </ul>
+          }
+        />
+      )}
+
       {/* ── Tabs (client-side: switching does not re-run the server page) ── */}
       <TenantTabs
         initialTab={tab === "ledger" ? "ledger" : "overview"}
@@ -511,6 +574,28 @@ export default async function TenantProfilePage({
             <div className="bg-amber-50 rounded-lg p-4 border border-amber-200">
               <p className="text-xs font-semibold text-amber-700 uppercase mb-1">{tSections("internalNotes")}</p>
               <p className="text-sm text-amber-900 whitespace-pre-wrap">{tenant.internalNotes}</p>
+            </div>
+          )}
+
+          {/* Merge history */}
+          {merges.length > 0 && (
+            <div className="bg-white shadow-sm rounded-lg p-4">
+              <p className="text-xs font-semibold text-gray-500 uppercase mb-1">{tDup("history.title")}</p>
+              <ul className="space-y-1 text-sm text-gray-700">
+                {merges.map((m) => {
+                  const other = mergedTenants.find((x) => x.id === m.mergedTenantId);
+                  const by = mergedByUsers.find((u) => u.id === m.mergedById);
+                  return (
+                    <li key={m.id}>
+                      {tDup("history.line", {
+                        name: other ? tenantDisplayName(other) : "—",
+                        date: fmtDate(m.createdAt),
+                        user: [by?.firstName, by?.lastName].filter(Boolean).join(" ") || "—",
+                      })}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
         </div>

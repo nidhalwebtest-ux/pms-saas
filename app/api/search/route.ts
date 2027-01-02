@@ -90,6 +90,7 @@ export async function GET(req: NextRequest) {
         .findMany({
           where: {
             organizationId: orgId,
+            mergedIntoId: null,
             AND: [
               hasBuildingFilter ? { reservations: { some: resInBuilding } } : {},
               { OR: tenantText(q) },

@@ -51,7 +51,7 @@ export async function PUT(
   // Duplicate idNumber check (exclude self)
   if (body.idNumber) {
     const dup = await prisma.tenant.findFirst({
-      where: { organizationId: orgId, idNumber: body.idNumber, NOT: { id } },
+      where: { organizationId: orgId, idNumber: body.idNumber, mergedIntoId: null, NOT: { id } },
       select: { id: true },
     });
     if (dup) return NextResponse.json({ error: "ID number already in use." }, { status: 409 });

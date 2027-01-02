@@ -26,6 +26,7 @@ export default async function EditTenantPage({
   if (!tenant || tenant.organizationId !== dbUser?.organizationId) {
     return notFound();
   }
+  if (tenant.mergedIntoId) redirect(`/dashboard/tenants/${tenant.mergedIntoId}`);
 
   // Serialize dates to strings for client component
   const initialData = {

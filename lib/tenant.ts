@@ -35,9 +35,9 @@ export async function assertTenantOwnership(
 ): Promise<void> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { organizationId: true },
+    select: { organizationId: true, mergedIntoId: true },
   });
-  if (!tenant || tenant.organizationId !== organizationId) {
+  if (!tenant || tenant.organizationId !== organizationId || tenant.mergedIntoId) {
     throw { error: "Unauthorized access to this tenant" };
   }
 }

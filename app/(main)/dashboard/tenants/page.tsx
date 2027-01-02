@@ -1,9 +1,11 @@
 import { assertView } from "@/lib/access";
 import { Prisma } from "@prisma/client";
-import { UserGroupIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { DocumentDuplicateIcon, UserGroupIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { findDuplicatePairs } from "@/lib/tenant-duplicates";
+import { loadDuplicateData } from "@/lib/tenant-duplicates-server";
 import TenantsView from "./TenantsView";
 
 // ── Exported types ─────────────────────────────────────────────────────────────
@@ -41,8 +43,8 @@ export default async function TenantsPage() {
 
   // Load all tenants once (org-scoped) + live aggregates. All filtering/tabs
   // happen client-side over these rows — no DB refetch on search/tab change.
-  const orgScope: Prisma.TenantWhereInput = { organizationId: orgId };
-  const [raw, stayGroups, paymentGroups, balanceGroups, checkedInRes] = await Promise.all([
+  const orgScope: Prisma.TenantWhereInput = { organizationId: orgId, mergedIntoId: null };
+  const [raw, stayGroups, paymentGroups, balanceGroups, checkedInRes, dupData] = await Promise.all([
     prisma.tenant.findMany({
       where: orgScope,
       orderBy: { createdAt: "desc" },
@@ -82,7 +84,9 @@ export default async function TenantsPage() {
       select: { tenantId: true, id: true, reservationNumber: true, startDate: true },
       orderBy: { startDate: "desc" },
     }),
+    loadDuplicateData(orgId),
   ]);
+  const duplicateCount = findDuplicatePairs(dupData.tenants, dupData.dismissed).filter((p) => p.warn).length;
 
   const staysByTenant = new Map<string, number>();
   for (const g of stayGroups) if (g.tenantId) staysByTenant.set(g.tenantId, g._count._all);
@@ -129,7 +133,7 @@ export default async function TenantsPage() {
   return (
     <div className="mx-auto max-w-full px-4 sm:px-6 lg:px-8 py-8 space-y-4">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-blue-100 rounded-lg">
             <UserGroupIcon className="h-6 w-6 text-blue-700" />
@@ -139,6 +143,17 @@ export default async function TenantsPage() {
             <p className="text-sm text-gray-500">{t("recordsCount", { count: tenants.length })}</p>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Link
+          href="/dashboard/tenants/duplicates"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50 transition-colors"
+        >
+          <DocumentDuplicateIcon className="h-4 w-4 text-gray-400" />
+          {t("duplicates.title")}
+          {duplicateCount > 0 && (
+            <span className="ltr-numbers rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{duplicateCount}</span>
+          )}
+        </Link>
         {access.canCreate("tenants") && (
           <Link
             href="/dashboard/tenants/new"
@@ -148,6 +163,7 @@ export default async function TenantsPage() {
             {t("newTenantBtn")}
           </Link>
         )}
+        </div>
       </div>
 
       {/* Filters + view (all client-side) */}

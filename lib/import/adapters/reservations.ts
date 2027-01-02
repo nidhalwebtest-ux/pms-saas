@@ -213,7 +213,7 @@ export const reservationsAdapter: ImportAdapter<ReservationRow> = {
     let tenantsByIdNumber = ctx.cache.get(tenantCacheKey) as Map<string, string> | undefined;
     if (!tenantsByIdNumber) {
       const tenants = await prisma.tenant.findMany({
-        where: { organizationId: ctx.organizationId, idNumber: { not: null } },
+        where: { organizationId: ctx.organizationId, idNumber: { not: null }, mergedIntoId: null },
         select: { id: true, idNumber: true },
       });
       tenantsByIdNumber = new Map(tenants.filter((t) => t.idNumber).map((t) => [t.idNumber!.trim().toLowerCase(), t.id]));

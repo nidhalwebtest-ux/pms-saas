@@ -84,5 +84,8 @@ export async function changePassword(
 
   if (updateError) return { error: tErr("updateFailed") };
 
+  // Changing a password ends the open sessions, this one included: sign in again.
+  await supabase.auth.signInWithPassword({ email: user.email!, password: newPassword });
+
   return { success: tOk("passwordChanged") };
 }

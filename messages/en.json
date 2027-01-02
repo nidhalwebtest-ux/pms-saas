@@ -438,6 +438,21 @@
       "title": "Access denied",
       "body": "You don't have permission to view this page. If you believe this is a mistake, contact your administrator.",
       "backToDashboard": "Back to dashboard"
+    },
+    "setPassword": {
+      "title": "Choose your own password",
+      "body": "Your account was set up with a temporary password. Choose a new one to continue.",
+      "password": "New password",
+      "confirm": "Confirm password",
+      "submit": "Save and continue",
+      "signOut": "Sign out",
+      "errors": {
+        "samePassword": "Choose a password different from the one you were given.",
+        "failed": "The password could not be saved. Please try again.",
+        "passwordWeak": "The password must have at least 8 characters, an uppercase letter, a number and a special character.",
+        "passwordTooLong": "The password is too long.",
+        "passwordsMismatch": "The passwords do not match."
+      }
     }
   },
   "nav": {
@@ -5129,7 +5144,6 @@
       "header": {
         "title": "Team",
         "description": "Your employees, their details and what each one can access.",
-        "invite": "Invite employee",
         "roles": "Roles"
       },
       "buildings": {
@@ -5141,9 +5155,6 @@
         "allHint": "Includes buildings added later",
         "specificHint": "Only the ones you choose"
       },
-      "inviteCard": {
-        "title": "Invite an employee"
-      },
       "invite": {
         "emailLabel": "Email Address",
         "emailPlaceholder": "colleague@example.com",
@@ -5151,7 +5162,6 @@
         "expiryNote": "An invitation link valid for <b>72 hours</b> will be sent to their email.",
         "sendButton": "Send Invite",
         "sentToast": "Invitation sent to {email}.",
-        "subtitle": "They will choose their own password.",
         "savedNotSent": "The invitation for {email} was saved, but the email could not be sent. Try sending it again from the list."
       },
       "pending": {
@@ -5174,7 +5184,7 @@
         "removeDialogCancel": "Keep member"
       },
       "errors": {
-        "noPermission": "You do not have permission to invite team members.",
+        "noPermission": "You do not have permission to add employees.",
         "emailRequired": "Email address is required.",
         "alreadyMember": "This email is already a member of your team.",
         "pendingExists": "A pending invitation already exists for this email.",
@@ -5195,7 +5205,13 @@
         "tooLong": "One of the fields is too long.",
         "phoneInvalid": "Enter a valid phone number.",
         "hasRecords": "This employee has recorded work and cannot be deleted. Deactivate them instead.",
-        "generic": "Something went wrong. Please try again."
+        "generic": "Something went wrong. Please try again.",
+        "passwordWeak": "The password must have at least 8 characters, an uppercase letter, a number and a special character.",
+        "passwordTooLong": "The password is too long.",
+        "passwordsMismatch": "The passwords do not match.",
+        "emailTaken": "This email already has a Binaya account. Use a different email.",
+        "ownerOnlyPassword": "Only the owner can reset passwords.",
+        "ownPassword": "Change your own password in your profile."
       },
       "tabs": {
         "all": "All",
@@ -5272,6 +5288,32 @@
       "common": {
         "cancel": "Cancel",
         "save": "Save"
+      },
+      "newEmployee": {
+        "title": "New employee",
+        "way": "How they sign in",
+        "withPassword": "Set a password now",
+        "withPasswordHint": "The account is ready at once",
+        "byEmail": "Send an invitation",
+        "byEmailHint": "They choose their own password",
+        "emailHint": "They sign in with this email. No confirmation email is sent, so check the spelling.",
+        "create": "Create employee",
+        "created": "{name} can sign in now."
+      },
+      "password": {
+        "label": "Password",
+        "generate": "Generate a password",
+        "mustChange": "Must change password at next sign-in",
+        "mustChangeHint": "Recommended, so only the employee knows it",
+        "reset": "Reset password",
+        "resetBody": "Give this employee a new password if they forgot it or should no longer use the old one.",
+        "resetHint": "The old password stops working and the employee is signed out on all devices.",
+        "resetDone": "The new password works now.",
+        "signInPage": "Sign-in page",
+        "onceNote": "Give these details to the employee privately. The password will not be shown again.",
+        "copy": "Copy details",
+        "copied": "Copied",
+        "done": "Done"
       }
     },
     "profile": {

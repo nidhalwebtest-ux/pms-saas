@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { MUST_CHANGE } from "@/lib/password";
 
 /** Work an employee's name is attached to. Any of it means "deactivate", never "delete". */
 const RECORDS = {
@@ -63,6 +64,18 @@ export async function deactivateUser(userId: string): Promise<boolean> {
     await admin.auth.admin.updateUserById(userId, { ban_duration: "none" });
     return false;
   }
+}
+
+/**
+ * Give an employee a new password. Every open session of theirs ends, and a sign-in lock
+ * from too many wrong attempts is lifted.
+ */
+export async function resetPassword(user: { id: string; email: string }, password: string, mustChange: boolean): Promise<boolean> {
+  const { error } = await createAdminClient().auth.admin.updateUserById(user.id, { password, app_metadata: { [MUST_CHANGE]: mustChange } });
+  if (error) { console.error("[team] password reset failed:", error.message); return false; }
+  await prisma.$executeRaw`DELETE FROM auth.sessions WHERE user_id = ${user.id}::uuid`;
+  await prisma.loginAttempt.deleteMany({ where: { email: user.email } });
+  return true;
 }
 
 export async function reactivateUser(userId: string): Promise<boolean> {

@@ -12,7 +12,8 @@ import { getSessionAccessibleProperties } from "@/lib/property-scope";
 import { DEFAULT_MATRICES, exceeds, normalizeMatrix, overridesFrom, resolvePermissions, type PermissionLevel, type PermissionMap } from "@/lib/rbac";
 import { sendInvitationEmail } from "@/lib/email";
 import { planLimitMessage } from "@/lib/subscription";
-import { deactivateUser, memberRecords, reactivateUser } from "@/lib/team";
+import { deactivateUser, memberRecords, reactivateUser, resetPassword } from "@/lib/team";
+import { MUST_CHANGE, passwordProblem } from "@/lib/password";
 import type { Prisma, UserRole } from "@prisma/client";
 
 const INVITE_EXPIRY_MS = 72 * 60 * 60 * 1000; // 72 hours
@@ -21,8 +22,8 @@ const TEAM_PATH = "/dashboard/settings/team";
 export type TeamResult = { ok: true; message?: string } | { ok: false; error: string };
 
 // Rules (checked here, not only hidden in the UI):
-//  - inviting needs team CREATE; editing details and buildings needs team EDIT
-//  - role, personal permissions, deactivate and remove: the owner only
+//  - inviting, or creating an employee with a password, needs team CREATE; editing details and buildings needs team EDIT
+//  - role, personal permissions, password reset, deactivate and remove: the owner only
 //  - nobody changes their own access, and the owner account is never changed by others
 //  - someone who is not the owner can never give more access than they have themselves
 
@@ -46,7 +47,7 @@ function findMember(access: SessionAccess, id: string) {
   return prisma.user.findFirst({
     where: { id, organizationId: access.organizationId },
     select: {
-      id: true, role: true, deactivatedAt: true, permissionOverrides: true,
+      id: true, email: true, role: true, deactivatedAt: true, permissionOverrides: true,
       assignedRole: { select: { key: true, permissions: true } },
       assignedProperties: { select: { propertyId: true } },
     },
@@ -82,6 +83,37 @@ const setBuildings = (userId: string, ids: string[]): Prisma.PrismaPromise<unkno
   prisma.propertyAssignment.createMany({ data: ids.map((propertyId) => ({ userId, propertyId })), skipDuplicates: true }),
 ];
 
+interface DetailsInput { firstName: string; lastName: string; phone: string; jobTitle: string }
+
+function readDetails(input: DetailsInput) {
+  const clean = (v: unknown) => String(v ?? "").trim();
+  const firstName = clean(input.firstName), lastName = clean(input.lastName), phone = clean(input.phone), jobTitle = clean(input.jobTitle);
+  const fail = (error: "firstNameRequired" | "tooLong" | "phoneInvalid") => ({ ok: false as const, error });
+  if (!firstName) return fail("firstNameRequired");
+  if ([firstName, lastName, jobTitle].some((v) => v.length > 80) || phone.length > 30) return fail("tooLong");
+  if (phone && !/^[+\d][\d\s()-]{5,}$/.test(phone)) return fail("phoneInvalid");
+  return { ok: true as const, data: { firstName, lastName: lastName || null, phone: phone || null, jobTitle: jobTitle || null } };
+}
+
+/** Checks shared by "invite" and "create with a password". */
+async function readNewAccess(access: SessionAccess, input: { email: string; roleId: string; all: boolean; propertyIds: string[] }) {
+  const fail = (error: "emailRequired" | "emailInvalid" | "roleNotAllowed" | "pickBuildings" | "memberDeactivated" | "alreadyMember") => ({ ok: false as const, error });
+  const email = String(input.email ?? "").trim().toLowerCase();
+  if (!email) return fail("emailRequired");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("emailInvalid");
+  const role = await assignableRole(access, input.roleId);
+  if (!role) return fail("roleNotAllowed");
+  const buildings = await pickBuildings(access, input);
+  if (!buildings) return fail("pickBuildings");
+  const existing = await prisma.user.findFirst({ where: { email, organizationId: access.organizationId }, select: { deactivatedAt: true } });
+  if (existing) return fail(existing.deactivatedAt ? "memberDeactivated" : "alreadyMember");
+  const pending = await prisma.invitation.findFirst({
+    where: { email, organizationId: access.organizationId, usedAt: null, cancelledAt: null, expiresAt: { gt: new Date() } },
+    select: { id: true },
+  });
+  return { ok: true as const, email, role, buildings, pending: !!pending };
+}
+
 function refresh(memberId?: string) {
   revalidatePath(TEAM_PATH);
   if (memberId) revalidatePath(`${TEAM_PATH}/${memberId}`);
@@ -96,24 +128,11 @@ export async function sendInvitation(input: {
   const access = await allowed("CREATE");
   if (!access) return { ok: false, error: t("noPermission") };
 
-  const email = String(input.email ?? "").trim().toLowerCase();
-  if (!email) return { ok: false, error: t("emailRequired") };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: t("emailInvalid") };
-
-  const role = await assignableRole(access, input.roleId);
-  if (!role) return { ok: false, error: t("roleNotAllowed") };
-  const buildings = await pickBuildings(access, input);
-  if (!buildings) return { ok: false, error: t("pickBuildings") };
-
+  const r = await readNewAccess(access, input);
+  if (!r.ok) return { ok: false, error: t(r.error) };
+  if (r.pending) return { ok: false, error: t("pendingExists") };
+  const { email, role, buildings } = r;
   const orgId = access.organizationId;
-  const existing = await prisma.user.findFirst({ where: { email, organizationId: orgId }, select: { deactivatedAt: true } });
-  if (existing) return { ok: false, error: t(existing.deactivatedAt ? "memberDeactivated" : "alreadyMember") };
-
-  const pending = await prisma.invitation.findFirst({
-    where: { email, organizationId: orgId, usedAt: null, cancelledAt: null, expiresAt: { gt: new Date() } },
-    select: { id: true },
-  });
-  if (pending) return { ok: false, error: t("pendingExists") };
 
   // Subscription seat limit (active members + pending invitations).
   const limitMsg = await planLimitMessage(orgId, "users");
@@ -181,11 +200,63 @@ export async function cancelInvitation(invitationId: string): Promise<TeamResult
   return count ? { ok: true } : { ok: false, error: t("inviteNotFound") };
 }
 
+// ── Create an employee with a password ────────────────────────────────────────
+
+export async function createMember(input: DetailsInput & {
+  email: string; password: string; confirmPassword: string; mustChange: boolean;
+  roleId: string; all: boolean; propertyIds: string[];
+}): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await allowed("CREATE");
+  if (!access) return { ok: false, error: t("noPermission") };
+
+  const details = readDetails(input);
+  if (!details.ok) return { ok: false, error: t(details.error) };
+  const r = await readNewAccess(access, input);
+  if (!r.ok) return { ok: false, error: t(r.error) };
+  const problem = passwordProblem(input.password, input.confirmPassword);
+  if (problem) return { ok: false, error: t(problem) };
+
+  // A waiting invitation for this email already holds the seat.
+  if (!r.pending) {
+    const limitMsg = await planLimitMessage(access.organizationId, "users");
+    if (limitMsg) return { ok: false, error: limitMsg };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.auth.admin.createUser({
+    email: r.email, password: input.password, email_confirm: true, app_metadata: { [MUST_CHANGE]: input.mustChange !== false },
+  });
+  if (error || !data.user) {
+    if (error?.message.toLowerCase().includes("already")) return { ok: false, error: t("emailTaken") };
+    console.error("[team] login not created:", error?.message);
+    return { ok: false, error: t("generic") };
+  }
+  const id = data.user.id;
+  try {
+    await prisma.$transaction([
+      prisma.user.create({
+        data: { id, email: r.email, ...details.data, role: r.role.enumRole, roleId: r.role.id, organizationId: access.organizationId },
+      }),
+      ...setBuildings(id, r.buildings),
+      // Their invitation link must not stay usable next to the new account.
+      prisma.invitation.updateMany({
+        where: { email: r.email, organizationId: access.organizationId, usedAt: null, cancelledAt: null },
+        data: { cancelledAt: new Date() },
+      }),
+    ]);
+  } catch (e) {
+    console.error("[team] employee not created:", e);
+    await admin.auth.admin.deleteUser(id); // don't leave a login without an employee
+    return { ok: false, error: t("generic") };
+  }
+  refresh();
+  return { ok: true };
+}
+
 // ── Employee details ──────────────────────────────────────────────────────────
 
-export async function updateMemberDetails(memberId: string, input: {
-  firstName: string; lastName: string; phone: string; jobTitle: string;
-}): Promise<TeamResult> {
+export async function updateMemberDetails(memberId: string, input: DetailsInput): Promise<TeamResult> {
   const t = await tErr();
   const access = await allowed("EDIT");
   if (!access) return { ok: false, error: t("noEdit") };
@@ -193,16 +264,9 @@ export async function updateMemberDetails(memberId: string, input: {
   if (!member) return { ok: false, error: t("memberNotFound") };
   if (member.role === "OWNER" && member.id !== access.userId) return { ok: false, error: t("ownerCannotChange") };
 
-  const clean = (v: unknown) => String(v ?? "").trim();
-  const firstName = clean(input.firstName), lastName = clean(input.lastName), phone = clean(input.phone), jobTitle = clean(input.jobTitle);
-  if (!firstName) return { ok: false, error: t("firstNameRequired") };
-  if ([firstName, lastName, jobTitle].some((v) => v.length > 80) || phone.length > 30) return { ok: false, error: t("tooLong") };
-  if (phone && !/^[+\d][\d\s()-]{5,}$/.test(phone)) return { ok: false, error: t("phoneInvalid") };
-
-  await prisma.user.update({
-    where: { id: member.id },
-    data: { firstName, lastName: lastName || null, phone: phone || null, jobTitle: jobTitle || null },
-  });
+  const details = readDetails(input);
+  if (!details.ok) return { ok: false, error: t(details.error) };
+  await prisma.user.update({ where: { id: member.id }, data: details.data });
   refresh(memberId);
   return { ok: true };
 }
@@ -271,6 +335,21 @@ export async function setMemberActive(memberId: string, active: boolean): Promis
   const done = active ? await reactivateUser(memberId) : await deactivateUser(memberId);
   refresh(memberId);
   return done ? { ok: true } : { ok: false, error: t("generic") };
+}
+
+export async function resetMemberPassword(memberId: string, input: {
+  password: string; confirmPassword: string; mustChange: boolean;
+}): Promise<TeamResult> {
+  const t = await tErr();
+  const access = await getSessionAccess();
+  if (!access?.isOwner) return { ok: false, error: t("ownerOnlyPassword") };
+  const member = await findMember(access, memberId);
+  if (!member) return { ok: false, error: t("memberNotFound") };
+  if (member.id === access.userId) return { ok: false, error: t("ownPassword") };
+  if (member.role === "OWNER") return { ok: false, error: t("ownerCannotChange") };
+  const problem = passwordProblem(input.password, input.confirmPassword);
+  if (problem) return { ok: false, error: t(problem) };
+  return (await resetPassword(member, input.password, input.mustChange !== false)) ? { ok: true } : { ok: false, error: t("generic") };
 }
 
 /** Permanent removal, only for someone with no recorded work; otherwise deactivate. */

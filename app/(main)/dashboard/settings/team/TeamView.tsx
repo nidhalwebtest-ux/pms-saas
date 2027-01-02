@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { SortingState } from "@tanstack/react-table";
 import {
-  ArrowPathIcon, EyeIcon, LinkIcon, NoSymbolIcon, PencilSquareIcon, PlayIcon, ShieldCheckIcon, UserPlusIcon, XMarkIcon,
+  ArrowPathIcon, EyeIcon, KeyIcon, LinkIcon, NoSymbolIcon, PencilSquareIcon, PlayIcon, ShieldCheckIcon, UserPlusIcon, XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
   Badge, Button, DataTable, EmptyState, FilterBar, defineColumns, getUserRoleBadge, useConfirmDialog,
@@ -16,7 +16,8 @@ import {
 import { useCan } from "@/components/PermissionsProvider";
 import type { TeamRow, TeamStatus } from "./page";
 import { cancelInvitation, resendInvitation, setMemberActive, type TeamResult } from "./actions";
-import InviteModal, { type InviteRole } from "./InviteModal";
+import NewEmployeeModal, { type InviteRole } from "./NewEmployeeModal";
+import ResetPasswordModal from "./ResetPasswordModal";
 
 type Tab = "all" | "active" | "invited" | "deactivated";
 const TABS: Tab[] = ["all", "active", "invited", "deactivated"];
@@ -46,7 +47,8 @@ export default function TeamView({
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [inviting, setInviting] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [resetting, setResetting] = useState<TeamRow | null>(null);
 
   const roleLabel = (r: { roleKey: string | null; roleName: string }) => (r.roleKey ? tRoles(r.roleKey) : r.roleName);
 
@@ -104,6 +106,8 @@ export default function TeamView({
     canEdit && (!r.isOwner || r.isMe)
       ? { id: "edit", label: t("list.edit"), icon: <PencilSquareIcon className={icon} />, onClick: () => open(r) }
       : { id: "view", label: t("list.view"), icon: <EyeIcon className={icon} />, onClick: () => open(r) },
+    { id: "password", label: t("password.reset"), icon: <KeyIcon className={icon} />,
+      visible: callerIsOwner && !r.isOwner && !r.isMe, onClick: () => setResetting(r) },
     { id: "deactivate", label: t("account.deactivate"), icon: <NoSymbolIcon className={icon} />, variant: "destructive" as const,
       visible: callerIsOwner && !r.isOwner && !r.isMe && r.status === "active", onClick: () => toggleActive(r) },
     { id: "reactivate", label: t("account.reactivate"), icon: <PlayIcon className={icon} />,
@@ -184,7 +188,7 @@ export default function TeamView({
               <ShieldCheckIcon className="h-4 w-4" />{t("header.roles")}
             </Link>
           )}
-          {canInvite && <Button onClick={() => setInviting(true)} leftIcon={<UserPlusIcon className="h-4 w-4" />}>{t("header.invite")}</Button>}
+          {canInvite && <Button onClick={() => setAdding(true)} leftIcon={<UserPlusIcon className="h-4 w-4" />}>{t("newEmployee.title")}</Button>}
         </div>
       </div>
 
@@ -214,12 +218,13 @@ export default function TeamView({
         aria-label={t("header.title")}
       />
 
-      {inviting && (
-        <InviteModal
+      {resetting && <ResetPasswordModal member={resetting} onClose={() => setResetting(null)} />}
+      {adding && (
+        <NewEmployeeModal
           roles={roles}
           buildings={buildings}
           allBuildingsAllowed={allBuildingsAllowed}
-          onClose={() => setInviting(false)}
+          onClose={() => setAdding(false)}
         />
       )}
     </div>

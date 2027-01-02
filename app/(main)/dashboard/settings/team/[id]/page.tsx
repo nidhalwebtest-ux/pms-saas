@@ -126,7 +126,7 @@ export default async function TeamMemberPage({ params }: { params: Promise<{ id:
       )}
 
       {access.isOwner && !isMe && !isOwner && (
-        <AccountActions memberId={id} name={name} active={!member.deactivatedAt} hasRecords={records.total > 0} />
+        <AccountActions memberId={id} name={name} email={member.email} active={!member.deactivatedAt} hasRecords={records.total > 0} />
       )}
     </div>
   );

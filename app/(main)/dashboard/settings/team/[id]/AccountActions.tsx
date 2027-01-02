@@ -1,19 +1,21 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button, useConfirmDialog } from "@/components/ui";
+import ResetPasswordModal from "../ResetPasswordModal";
 import { removeTeamMember, setMemberActive } from "../actions";
 
-export default function AccountActions({ memberId, name, active, hasRecords }: {
-  memberId: string; name: string; active: boolean; hasRecords: boolean;
+export default function AccountActions({ memberId, name, email, active, hasRecords }: {
+  memberId: string; name: string; email: string; active: boolean; hasRecords: boolean;
 }) {
   const t = useTranslations("settings.team");
   const router = useRouter();
   const confirm = useConfirmDialog();
   const [pending, start] = useTransition();
+  const [resetting, setResetting] = useState(false);
 
   async function toggle() {
     if (active) {
@@ -60,6 +62,10 @@ export default function AccountActions({ memberId, name, active, hasRecords }: {
     <section className="divide-y divide-gray-100 rounded-xl bg-white shadow-sm ring-1 ring-gray-200">
       <h2 className="px-6 py-4 text-base font-semibold text-gray-900">{t("account.title")}</h2>
       {row(
+        t("password.reset"), t("password.resetBody"),
+        <Button type="button" variant="secondary" disabled={pending} onClick={() => setResetting(true)}>{t("password.reset")}</Button>,
+      )}
+      {row(
         t(active ? "account.deactivate" : "account.reactivate"),
         t(active ? "account.deactivateBody" : "account.reactivateBody"),
         <Button type="button" variant={active ? "destructive" : "primary"} loading={pending} onClick={toggle}>{t(active ? "account.deactivate" : "account.reactivate")}</Button>,
@@ -69,6 +75,7 @@ export default function AccountActions({ memberId, name, active, hasRecords }: {
         t(hasRecords ? "account.removeBlocked" : "account.removeBody"),
         <Button type="button" variant="secondary" disabled={hasRecords || pending} onClick={remove}>{t("account.remove")}</Button>,
       )}
+      {resetting && <ResetPasswordModal member={{ id: memberId, name, email }} onClose={() => setResetting(false)} />}
     </section>
   );
 }

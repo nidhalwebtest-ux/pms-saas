@@ -12,6 +12,7 @@ import { DemoWhatsAppButton } from "@/components/dashboard/DemoWhatsAppButton";
 import { TourOverlay } from "@/components/dashboard/tour/TourOverlay";
 import { AutoStartTour } from "@/components/dashboard/tour/AutoStartTour";
 import { isDeactivated } from "@/lib/team";
+import { mustChangePassword } from "@/lib/password";
 import { getSuperAdmin } from "@/lib/super-admin";
 import { prisma } from "@/lib/prisma";
 import { getSelectedPropertyId } from "@/lib/selected-property";
@@ -40,6 +41,7 @@ export default async function DashboardLayout({
   const dbUser = await getSessionUser();
   if (!dbUser && (await isDeactivated(authUser.id))) redirect("/auth/ended");
   if (!dbUser?.organizationId) redirect("/onboarding");
+  if (mustChangePassword(authUser)) redirect("/set-password");
 
   const role = (dbUser.role ?? "STAFF") as Role;
   const currency = dbUser.organization?.currency ?? "OMR";

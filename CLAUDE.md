@@ -1,4 +1,4 @@
-# Salalah PMS — Project Context
+# Binaya PMS — Project Context
 
 ## Product
 Cloud-based Property Management System (PMS) SaaS targeting property management 
@@ -6,18 +6,19 @@ companies in Salalah, Oman. Handles short-term rentals (especially Khareef seaso
 June-September) and long-term monthly rentals.
 
 ## Tech Stack
-- Frontend: Next.js 14, Tailwind CSS
+- Frontend: Next.js 16 (App Router), React 19, Tailwind CSS 3, next-intl
 - Backend: Next.js API routes
 - Database: Supabase PostgreSQL with Prisma ORM
-- Auth: Supabase Authentification
-- File Supabase Storage
-- PDF Generation: React-PDF
+- Auth: Supabase Authentication
+- Files: Supabase Storage (guest IDs and import files go in private buckets only)
+- PDF Generation: HTML rendered by headless Chromium (puppeteer-core), shared shell in `lib/pdf/`
+- Spreadsheets: SheetJS `xlsx`, installed from cdn.sheetjs.com (the npm copy is outdated and vulnerable; don't switch back)
 - Email: Resend
 - Hosting: Vercel
 
 ## Architecture Rules
-- Multi-tenancy: every table has company_id column. Every query filters by company_id 
-  from JWT token. A user from Company A must NEVER see Company B's data.
+- Multi-tenancy: data belongs to an Organization (`organizationId`). Every query must be scoped to the
+  signed-in user's organization (`lib/get-org.ts`, `lib/access.ts`). A user from Company A must NEVER see Company B's data.
 - Currency: OMR (Omani Rial), always 3 decimal places (1 OMR = 1000 baisa). 
   NEVER use floating point for money — use Decimal library or integer baisa.
 - Language: Arabic/English bilingual. Full RTL support. All UI labels translatable.
@@ -89,42 +90,38 @@ June-September) and long-term monthly rentals.
 - Responsive: desktop primary, mobile for manager workflows
 - Match existing component patterns — check similar pages before building new ones
 
-## Database Tables (current)
-- companies, users, buildings, units, unit_prices
-- tenants, tenant_notes
-- reservations, reservation_units, reservation_activities
-- invoices, invoice_line_items
-- payments, payment_allocations
-- expenses
+## Database
+- `prisma/schema.prisma` is the source of truth for tables.
+- There is NO separate dev database: the configured database is the live one. Get approval before any
+  schema change or data write. Schema changes are kept as SQL files in `prisma/sql/`.
 
-## What's Built (completed)
-- Auth: registration, login, roles (Admin/Receptionist/Accountant), company onboarding
-- Buildings: CRUD, list with filters, building summary cards
-- Units: CRUD, list with filters, unit details page, pricing with seasonal rates, photos
-- Tenants: CRUD with CRM fields, search, duplicate detection, quick-add mode
-- Reservations: create with multi-unit, availability checking, seasonal pricing calculation
-- Reservation statuses: stored + calculated display statuses
-- Reservation list: filter tabs, search, action buttons, status badges
-- Reservation details: guest info, stay details, units, financial summary, activity timeline
-- Check-in: pre-check-in modal with unit/date changes, payment collection
-- Check-out: early/late handling, overstay charges, balance warning
-- Extend stay: date extension with availability check, pricing recalculation
-- Move unit: unit swap with rate difference handling
-- Cancel/No-show: with reason tracking
-- Availability calendar: split-day visualization, gap detection, building filters
-- Dashboard: Today's view, Receptionist view, Manager view with KPIs
-- Invoicing: partially implemented (needs adjustments — see current sprint)
-- Property selector: global filter in sidebar
+## What's Built
+- Core: auth, onboarding, roles and permissions (RBAC), team invitations, buildings, units, tenants
+- Reservations: multi-unit booking, edit, check-in/out, extend, move unit (with billing), cancel/no-show,
+  availability calendar, dashboards
+- Pricing: central seasons, bulk rates, rate calendar, stay rules (weekend %, minimum stay, long-stay discount)
+- Finance: invoices, payments with allocation, returns/credit notes, expenses with approval, vendors,
+  daily cashier, bank accounts and statement matching, VAT, tourism fee and service charge,
+  channel and broker commissions, sales targets
+- All reports listed in `reports-config.ts`, with Excel export
+- Bilingual PDFs for invoices, receipts, reservations, returns, expenses, bank statements and tenant ledger
+- CSV/XLSX import for buildings, units, tenants, reservations and expenses, with undo
+- Public booking websites: themes, sections, SEO, season pages, custom domains, booking requests
+- WhatsApp Business API phase 1 (not yet tested with a real number)
+- SaaS side: subscriptions and free trial, super-admin, landing page, bilingual blog
 
-## What's Remaining (current sprint — due April 30)
-- Invoice adjustments: "Generate Invoices" button, breakdown in reservation page, 
-  simplified statuses (PENDING, PARTIALLY_PAID, PAID, RETURNED, CANCELLED)
-- Payment recording linked to invoices with allocation
-- Payment receipt PDF generation
-- Expense management completion (submission, approval workflow, processing)
-- Daily cashier reconciliation
-- Reports: revenue, occupancy, expenses, aging receivables
-- Arabic language pass (verify all pages)
-- Responsive design pass (verify mobile)
-- Bug fixes and polish
-- Demo data seeder
+## What's Remaining
+ROADMAP.md holds the full scope of each item. Status as of 2 Jan 2027, in suggested order:
+1. Release cleanup: confirm `prisma/sql/2027-01-01-private-storage-2.sql` has been run; separate dev database;
+   CI and lint; bring `main` up to date with `design-system-v2`; replace the "coming soon" contact page text
+2. Online payment links (needs a provider choice and sandbox access)
+3. WhatsApp: test with a real number, then automatic reminders and an inbox
+4. Task management (cleaning, maintenance)
+5. Calendar sync with Airbnb / Booking.com (proposed, not on ROADMAP.md yet)
+6. Merge duplicate tenants
+7. Polish: import of payments, opening balances and saved mappings; PDF footers and terms; shorter demo tour;
+   dashboard speed measured while logged in
+8. Later: documents with expiry alerts, AI assistant, Google booking, mobile app
+
+## Checks
+- `npx tsc --noEmit`, `npx next build`, and `TZ=UTC npx tsx --test $(find lib -name '*.test.ts')`

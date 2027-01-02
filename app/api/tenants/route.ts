@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getOrgId } from "@/lib/current-user";
+import { getOrgId, getSessionUser } from "@/lib/current-user";
 import { forbiddenIfNo } from "@/lib/access";
+import { parseTenantInput } from "@/lib/tenant-input";
 
 // GET /api/tenants?q=&classification=&tenantType=&source=&page=1
 export async function GET(req: NextRequest) {
@@ -55,8 +56,9 @@ export async function POST(req: NextRequest) {
   const orgId = await getOrgId();
   if (!orgId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
-  const { firstName, lastName, phone, idNumber, idType, nationality, tenantType, source } = body;
+  const input = parseTenantInput(await req.json().catch(() => null), orgId);
+  if (!input.ok) return NextResponse.json({ error: `Invalid value: ${input.field}` }, { status: 400 });
+  const { firstName, lastName, phone, idNumber, nationality, tenantType, source } = input.data;
 
   if (!firstName || !lastName || !phone || !idNumber || !nationality || !tenantType || !source)
     return NextResponse.json({ error: "Missing required fields." }, { status: 400 });
@@ -68,7 +70,7 @@ export async function POST(req: NextRequest) {
   if (dup) return NextResponse.json({ error: "ID number already exists." }, { status: 409 });
 
   const tenant = await prisma.tenant.create({
-    data: { ...body, nationalId: idNumber, organizationId: orgId },
+    data: { ...input.data, firstName, lastName, phone, organizationId: orgId, createdById: (await getSessionUser())?.id },
   });
 
   return NextResponse.json({ tenant }, { status: 201 });

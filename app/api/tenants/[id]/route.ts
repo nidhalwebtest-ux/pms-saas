@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getOrgId } from "@/lib/current-user";
 import { forbiddenIfNo } from "@/lib/access";
+import { parseTenantInput } from "@/lib/tenant-input";
 
 // GET /api/tenants/[id]
 export async function GET(
@@ -41,26 +42,26 @@ export async function PUT(
   if (!orgId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const existing = await prisma.tenant.findUnique({
-    where: { id }, select: { organizationId: true },
+    where: { id },
+    select: { organizationId: true, mergedIntoId: true, idDocumentFront: true, idDocumentBack: true },
   });
-  if (!existing || existing.organizationId !== orgId)
+  if (!existing || existing.organizationId !== orgId || existing.mergedIntoId)
     return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const body = await req.json();
+  const input = parseTenantInput(await req.json().catch(() => null), orgId, existing);
+  if (!input.ok) return NextResponse.json({ error: `Invalid value: ${input.field}` }, { status: 400 });
+  const { data } = input;
 
   // Duplicate idNumber check (exclude self)
-  if (body.idNumber) {
+  if (data.idNumber) {
     const dup = await prisma.tenant.findFirst({
-      where: { organizationId: orgId, idNumber: body.idNumber, mergedIntoId: null, NOT: { id } },
+      where: { organizationId: orgId, idNumber: data.idNumber, mergedIntoId: null, NOT: { id } },
       select: { id: true },
     });
     if (dup) return NextResponse.json({ error: "ID number already in use." }, { status: 409 });
   }
 
-  const tenant = await prisma.tenant.update({
-    where: { id },
-    data:  { ...body, nationalId: body.idNumber ?? undefined },
-  });
+  const tenant = await prisma.tenant.update({ where: { id }, data });
 
   return NextResponse.json({ tenant });
 }
